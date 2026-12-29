@@ -15,8 +15,11 @@ const created = { users: [] };
 const PIN_A = { latitude: 6.121, longitude: 100.3678 };
 const PIN_B = { latitude: 5.365, longitude: 100.5617 };
 
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const JPG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
+const fs = require('fs');
+const path = require('path');
+const fx = (n) => fs.readFileSync(path.join(__dirname, '..', 'fixtures', n));
+const PNG = fx('photo.png');
+const JPG = fx('photo.jpg');
 
 async function areaId(name) {
   return (await pool.query('SELECT id FROM areas WHERE name = $1', [name])).rows[0].id;
