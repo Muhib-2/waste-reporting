@@ -14,6 +14,7 @@ const STATUSES = ['submitted', 'verified', 'in_progress', 'resolved', 'rejected'
 
 const { REPORT_SELECT } = require('../lib/reportSelect');
 const { autoAssign } = require('../lib/autoAssign');
+const { checkTransition, ASSIGNABLE } = require('../lib/statusFlow');
 
 // An area admin may act only on reports in their own area; the administrator on any.
 function canManage(user, report) {
@@ -172,7 +173,7 @@ router.patch('/:id/status', requireAuth, requireAdmin, async (req, res, next) =>
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const current = await client.query('SELECT status, area_id FROM reports WHERE id = $1 FOR UPDATE', [id]);
+    const current = await client.query('SELECT status, area_id, cleaner_id, cleaner_done_at, after_photo_url FROM reports WHERE id = $1 FOR UPDATE', [id]);
     if (current.rowCount === 0) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Report not found' });
@@ -182,6 +183,11 @@ router.patch('/:id/status', requireAuth, requireAdmin, async (req, res, next) =>
       return res.status(403).json({ error: 'This report is not in your area' });
     }
     const oldStatus = current.rows[0].status;
+    const flow = checkTransition(oldStatus, status, current.rows[0]);
+    if (!flow.ok) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: flow.error });
+    }
     await client.query('UPDATE reports SET status = $1, updated_at = now() WHERE id = $2', [status, id]);
     // Reopening a finished job sends it back to the cleaner to do again.
     if (status === 'in_progress' && oldStatus === 'resolved') {
@@ -261,7 +267,7 @@ router.patch('/:id/cleaner', requireAuth, requireAdmin, async (req, res, next) =
     const report = current.rows[0];
     if (!report) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Report not found' }); }
     if (!canManage(req.user, report)) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'This report is not in your area' }); }
-    if (!['submitted', 'verified', 'in_progress'].includes(report.status)) {
+    if (!ASSIGNABLE.includes(report.status)) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Only open reports can be given to a cleaner' });
     }
