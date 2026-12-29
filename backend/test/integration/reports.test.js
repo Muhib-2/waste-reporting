@@ -51,8 +51,8 @@ describe('report submission', () => {
     assert.match(r.body.error, /district/i);
   });
 
-  it('a neighbouring district may be chosen near a border', async () => {
-    const r = await h.mkReport(U.resident, { pin: h.PIN_A, area: pokokSena });
+  it('a neighbouring district may be chosen within 500 m of the border', async () => {
+    const r = await h.mkReport(U.resident, { pin: { latitude: 6.166, longitude: 100.4635 }, area: pokokSena });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.area_id, pokokSena);
   });
