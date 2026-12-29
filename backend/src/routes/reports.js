@@ -4,12 +4,14 @@ const pool = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { requireAdmin, requireSuperadmin, requireResident, isAdminRole } = require('../middleware/role');
 const uploadPhoto = require('../middleware/upload');
-const { supabase, BUCKET, pathFromPublicUrl } = require('../lib/supabase');
+const { supabase, BUCKET } = require('../lib/supabase');
+const { signedPhotos, removeObjects } = require('../lib/photos');
 const { logAction } = require('../lib/audit');
 const { detectArea, inKedah, areaMatchesPoint } = require('../lib/districts');
 const { toInt, toNum, optionalText, parseDate } = require('../lib/validate');
 
 const router = express.Router();
+router.use(signedPhotos);
 const STATUSES = ['submitted', 'verified', 'in_progress', 'resolved', 'rejected'];
 
 const { REPORT_SELECT } = require('../lib/reportSelect');
@@ -70,14 +72,21 @@ router.post('/', requireAuth, requireResident, uploadPhoto, async (req, res, nex
         upsert: false,
       });
       if (error) throw new Error(`Photo upload failed: ${error.message}`);
-      photoUrl = supabase.storage.from(BUCKET).getPublicUrl(objectPath).data.publicUrl;
+      photoUrl = objectPath; // the bucket is private; the API signs it on the way out
     }
 
-    const { rows } = await pool.query(
-      `INSERT INTO reports (user_id, category_id, area_id, title, description, latitude, longitude, address_text, photo_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-      [req.user.id, categoryId, areaId, title, description.value, lat, lng, address.value, photoUrl]
-    );
+    let rows;
+    try {
+      ({ rows } = await pool.query(
+        `INSERT INTO reports (user_id, category_id, area_id, title, description, latitude, longitude, address_text, photo_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [req.user.id, categoryId, areaId, title, description.value, lat, lng, address.value, photoUrl]
+      ));
+    } catch (dbErr) {
+      // The report was not saved: do not leave the uploaded photo behind.
+      if (photoUrl) await removeObjects([photoUrl]).then((r) => r.error && console.error('orphan photo cleanup failed:', r.error));
+      throw dbErr;
+    }
     const created = await pool.query(`${REPORT_SELECT} WHERE r.id = $1`, [rows[0].id]);
     res.status(201).json(created.rows[0]);
   } catch (err) {
@@ -263,7 +272,7 @@ router.patch('/:id/cleaner', requireAuth, requireAdmin, async (req, res, next) =
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const current = await client.query('SELECT status, area_id FROM reports WHERE id = $1 FOR UPDATE', [id]);
+    const current = await client.query('SELECT status, area_id, after_photo_url FROM reports WHERE id = $1 FOR UPDATE', [id]);
     const report = current.rows[0];
     if (!report) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Report not found' }); }
     if (!canManage(req.user, report)) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'This report is not in your area' }); }
@@ -291,6 +300,8 @@ router.patch('/:id/cleaner', requireAuth, requireAdmin, async (req, res, next) =
       [id, req.user.id, report.status, 'in_progress', text]
     );
     await logAction(req.user.id, 'report_cleaner_assigned', 'report', id, { cleaner_id: cleanerId }, client);
+    // The previous cleaner's "after" photo is no longer shown, but the file is kept as evidence.
+    if (report.after_photo_url) await logAction(req.user.id, 'after_photo_superseded', 'report', id, { photo: report.after_photo_url }, client);
     await client.query('COMMIT');
     const updated = await pool.query(`${REPORT_SELECT} WHERE r.id = $1`, [id]);
     res.json(updated.rows[0]);
@@ -347,16 +358,13 @@ router.delete('/:id', requireAuth, requireAdmin, async (req, res, next) => {
     if (current.rowCount === 0) return res.status(404).json({ error: 'Report not found' });
     if (!canManage(req.user, current.rows[0])) return res.status(403).json({ error: 'This report is not in your area' });
 
-    const { rows } = await pool.query('DELETE FROM reports WHERE id = $1 RETURNING photo_url', [id]);
+    const { rows } = await pool.query('DELETE FROM reports WHERE id = $1 RETURNING photo_url, after_photo_url', [id]);
     if (rows.length === 0) return res.status(404).json({ error: 'Report not found' });
 
-    let photoDeleted = false;
-    const objectPath = pathFromPublicUrl(rows[0].photo_url);
-    if (objectPath) {
-      const { error } = await supabase.storage.from(BUCKET).remove([objectPath]);
-      if (error) console.error(`Photo delete failed for report ${id}: ${error.message}`);
-      else photoDeleted = true;
-    }
+    // The report is gone, so both of its photos are removed (a report that still exists keeps all its evidence).
+    const gone = await removeObjects([rows[0].photo_url, rows[0].after_photo_url]);
+    if (gone.error) console.error(`Photo delete failed for report ${id}: ${gone.error}`);
+    const photoDeleted = !gone.error && gone.removed > 0;
     await logAction(req.user.id, 'report_deleted', 'report', id, { title: current.rows[0].title, area_id: current.rows[0].area_id });
     res.json({ deleted: id, photo_deleted: photoDeleted });
   } catch (err) {

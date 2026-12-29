@@ -5,12 +5,14 @@ const { requireAuth } = require('../middleware/auth');
 const { requireCleaner } = require('../middleware/role');
 const uploadPhoto = require('../middleware/upload');
 const { supabase, BUCKET } = require('../lib/supabase');
+const { signedPhotos, removeObjects } = require('../lib/photos');
 const { logAction } = require('../lib/audit');
 const { REPORT_SELECT } = require('../lib/reportSelect');
 const { toInt, optionalText } = require('../lib/validate');
 
 // A cleaner's own jobs: the reports their district admin gave them.
 const router = express.Router();
+router.use(signedPhotos);
 router.use(requireAuth, requireCleaner);
 
 // GET /api/jobs  -> open jobs first, then the ones waiting for the admin's check, then finished.
@@ -88,7 +90,7 @@ router.post('/:id/done', uploadPhoto, async (req, res, next) => {
     const note = optionalText((req.body || {}).note, 1000);
     if (note.error) return res.status(400).json({ error: 'Note must be text, at most 1000 characters' });
 
-    const job = await pool.query('SELECT id, status, cleaner_id, cleaner_done_at FROM reports WHERE id = $1', [id]);
+    const job = await pool.query('SELECT id, status, cleaner_id, cleaner_done_at, after_photo_url FROM reports WHERE id = $1', [id]);
     const r = job.rows[0];
     if (!r || r.cleaner_id !== req.user.id) return res.status(404).json({ error: 'Job not found' });
     if (r.status !== 'in_progress' || r.cleaner_done_at) return res.status(400).json({ error: 'This job is not open' });
@@ -100,7 +102,7 @@ router.post('/:id/done', uploadPhoto, async (req, res, next) => {
       upsert: false,
     });
     if (error) throw new Error(`Photo upload failed: ${error.message}`);
-    const photoUrl = supabase.storage.from(BUCKET).getPublicUrl(objectPath).data.publicUrl;
+    const photoUrl = objectPath; // private bucket: signed by the API when sent out
 
     const client = await pool.connect();
     try {
@@ -112,6 +114,7 @@ router.post('/:id/done', uploadPhoto, async (req, res, next) => {
       );
       if (upd.rowCount === 0) {
         await client.query('ROLLBACK');
+        await removeObjects([photoUrl]);
         return res.status(400).json({ error: 'This job is not open' });
       }
       await client.query(
@@ -119,9 +122,12 @@ router.post('/:id/done', uploadPhoto, async (req, res, next) => {
         [id, req.user.id, 'in_progress', 'in_progress', `Cleaning finished, waiting for the admin's check.${note.value ? ` ${note.value}` : ''}`]
       );
       await logAction(req.user.id, 'job_done', 'report', id, {}, client);
+      // A photo from an earlier attempt is replaced on the report but kept in storage as evidence.
+      if (r.after_photo_url) await logAction(req.user.id, 'after_photo_superseded', 'report', id, { photo: r.after_photo_url }, client);
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
+      await removeObjects([photoUrl]); // the new photo is not referenced by anything
       throw err;
     } finally {
       client.release();
