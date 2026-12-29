@@ -30,3 +30,21 @@ Dates are intentionally omitted; use `git log` for commit order (branch `stabili
 - Checks run on a local copy (not in the repo): 12/12 seed main-town coordinates fall inside their own polygon; 0 overlaps on a 0.01-degree grid (7,716 points).
 - Against the polygons as reference: the current nearest-main-town method gives the polygon district for 78.50% of grid points; the true district is within the 3 nearest for 98.86% and within the 4 nearest for 100.00%.
 - Limits: polygons are the only reference, not official JUPEM data; coastline and border accuracy at street level is unverified.
+
+## Test environment
+- Separate Supabase project (eu-west-1 session pooler), provisioned by `backend/test/provision-test-db.js`: `schema.sql` + `seed_areas.sql` applied (12 districts, 6 categories) and a **private** `report-photos` bucket created. Credentials are only in the Git-ignored `backend/.env.test`; the live `backend/.env` was not touched. The harness refuses to run if the test and live URLs match.
+
+## Backend test results (actual, per file, test database)
+| File | Tests | Passed | Failed |
+|---|---|---|---|
+| unit (districts, role, statusFlow) | 11 | 11 | 0 |
+| auth.test.js | 16 | 16 | 0 |
+| rbac.test.js (role x endpoint matrix, 24 endpoints x 5 identities + public checks) | 128 | 128 (first run: 122 pass, 6 cancelled by a test-structure error, fixed by moving them) | 0 |
+| district.test.js | 6 | 6 | 0 |
+| reports.test.js | 9 | 9 | 0 |
+| status.test.js | 13 | 13 | 0 |
+| jobs.test.js (incl. 5-way concurrent take) | 7 | 7 | 0 |
+| constraints.test.js | 10 | 10 | 0 |
+| upload.test.js | 7 | 4 | **3** (BUG-003, genuine defect) |
+Run times are in the console output only; the totals above come from the runner summary lines. Files were run one at a time, so a single combined `npm test` run has not yet been recorded.
+Local DNS timeouts (BUG-004) cancelled some runs; they were repeated and the repeat result is the one recorded.
