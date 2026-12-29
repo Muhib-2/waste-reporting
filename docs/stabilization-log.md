@@ -85,3 +85,6 @@ New `e2e/` folder (Playwright). It runs its own API (port 5055) and frontend (po
 
 ## Stage 6 - final runs and documentation
 Backend 291/291, frontend 15/15, browser 12/12. README rewritten (the original plan is kept as `implementation-plan.md`), API reference updated, `deployment.md` and `final-report.md` added. Nothing was pushed or deployed.
+
+## Stage 7 - live activation of migration 008 and the hardened backend
+Fresh backup, certificate check, rehearsal with rollback, then migration 008 applied to the live database. The backend was restarted on the current code. BUG-011 was found and fixed, and the backend was restarted again. Final live checks: 45/45. Details are in `final-report.md`, section 2a.

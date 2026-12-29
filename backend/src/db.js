@@ -11,7 +11,9 @@ const pool = new Pool({
   max: num(process.env.DB_POOL_MAX, 10),                    // Supabase session pooler: keep well under its pool size
   idleTimeoutMillis: num(process.env.DB_IDLE_TIMEOUT_MS, 30000),
   connectionTimeoutMillis: num(process.env.DB_CONNECT_TIMEOUT_MS, 10000),
-  statement_timeout: num(process.env.DB_STATEMENT_TIMEOUT_MS, 15000), // no query may hang the API forever
+  // No query may hang the API forever. Set by a command after connecting: Supabase's session pooler
+  // ignores statement_timeout sent as a startup parameter. The pool waits for this before using a connection.
+  onConnect: (client) => client.query(`SET statement_timeout = ${Math.trunc(num(process.env.DB_STATEMENT_TIMEOUT_MS, 15000))}`),
 });
 
 // An idle connection dropped by the network emits 'error' on the pool; without a listener Node would

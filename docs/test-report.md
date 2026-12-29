@@ -91,3 +91,12 @@ The automatic assignment test also makes one real OSRM request from the backend.
 
 ## 9. Cleanup after the final runs
 The test database held 0 reports, 0 audit rows, 0 status updates and 1 leftover user from an earlier interrupted run.
+
+## 10. Runs after BUG-011 (live activation)
+| Run | Tests | Passed | Failed | Duration |
+|---|---|---|---|---|
+| Backend | 292 | **292** | 0 | 6 min 13 s |
+| Browser | 12 | **12** | 0 | 1.8 min |
+| Live read-only checks against the live database | 45 | **45** | 0 | not recorded |
+
+The extra backend test checks the query time limit. The frontend was not changed, so it was not run again (last result 15/15). On the first live check run, 1 of 45 checks failed (BUG-011). After the fix, one more run had 1 failure caused by my check script, which still read the removed setting. The script was corrected and the next run had 0 failures.

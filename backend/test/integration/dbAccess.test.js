@@ -35,4 +35,10 @@ describe('direct database access (migration 008)', () => {
     const r = await pool.query("SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ('idx_reports_user', 'idx_report_updates_report', 'idx_reports_assigned')");
     assert.equal(r.rowCount, 3);
   });
+
+  it('the query time limit is active on pooled connections', async () => {
+    // Supabase's session pooler ignores the startup parameter, so this asks the server what it really uses.
+    const r = await pool.query('SHOW statement_timeout');
+    assert.equal(r.rows[0].statement_timeout, '15s');
+  });
 });

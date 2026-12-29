@@ -3,11 +3,11 @@
 Kedah Waste Report. Phase 2 (design and development), as input for Phase 3 (prototype testing and validation).
 
 ## 1. Executive summary
-The planned Priority 1 and Priority 2 work has been carried out, with the gaps listed below. The final test runs passed: backend 291/291, frontend 15/15, browser 12/12. The system has **not been deployed**. The newest security changes are not yet active on the live backend and database. No load or performance testing was done.
+The planned Priority 1 and Priority 2 work has been carried out, with the gaps listed below. The final test runs passed: backend 291/291, frontend 15/15, browser 12/12. After a defect found during live activation was fixed (BUG-011), the suites were run again: backend 292/292, browser 12/12. Migration 008 and the hardened backend are now active against the live database, and 45 read-only live checks passed. The system has **not been deployed** to cloud hosting; the backend runs on the development PC. No load or performance testing was done.
 
 **Status words used here**
 - **Verified:** implemented and covered by a test or a recorded check.
-- **Verified (test only):** verified against the test project, not yet active on the live system.
+- **Verified (live):** verified against the test project and checked on the live database through the local backend.
 - **Partial:** part of the item is missing or untested.
 - **Unverified:** prepared but never exercised.
 
@@ -23,13 +23,25 @@ The planned Priority 1 and Priority 2 work has been carried out, with the gaps l
 | 7 | Data privacy | 1 | Public photo bucket | Private bucket, signed links (live) | Partial: no retention period, no account deletion, no legal review | Pass, live check done | `photos.test.js`; stabilization log, stage 3 |
 | 8 | Version control | 1 | Much code untracked | Branch `stabilization`, local commits | Verified; not pushed | Not applicable | `git log` |
 | 9 | Cloud deployment | 1 | Not prepared | Render and Vercel settings, checklist | Unverified: never deployed | Build checks only | `deployment.md`, `render.yaml` |
-| 10 | API security | 2 | No rate limits; database certificate not verified | Rate limits, verified TLS, limits, HS256 only | Verified (test only) for rate limits; TLS connection checked on test and live databases, live server not restarted | Pass | `security.test.js` |
+| 10 | API security | 2 | No rate limits; database certificate not verified | Rate limits, verified TLS, limits, HS256 only | Verified (live) | Pass; live: 11th failed login blocked, TLS verified, wrong certificate refused | `security.test.js`; live check log |
 | 11 | Upload security | 2 | Declared file type trusted | Content validation | Verified | Pass (failed before) | BUG-003; `imageCheck.test.js`, `upload.test.js` |
 | 12 | Storage cleanup | 2 | Orphaned or lost photos possible | Cleanup on failure and delete; evidence kept | Verified | Pass | `photos.test.js` |
-| 13 | Database optimisation | 2 | Missing indexes, no pool limits, no paging | Indexes, pool limits, optional paging | Partial: screens do not use paging; no query measured or rewritten; indexes not live | Tests pass | `migration_008`, `security.test.js` |
-| 14 | Database access policies | 2 | Public roles held table privileges | RLS and removal of grants | Verified (test only). Separate least-privilege backend role not implemented | Pass | `dbAccess.test.js`; `deployment.md` |
+| 13 | Database optimisation | 2 | Missing indexes, no pool limits, no paging | Indexes, pool limits, optional paging | Partial: indexes, pool and query time limits live; screens do not use paging; no query measured or rewritten | Tests pass; live checks pass | `migration_008`, `security.test.js`, BUG-011 |
+| 14 | Database access policies | 2 | Public roles held table privileges | RLS and removal of grants | Verified (live). Separate least-privilege backend role not implemented | Pass; live: public roles refused | `dbAccess.test.js`; `deployment.md` |
 | 15 | Documentation | 2 | Outdated | README, API, deployment and this report | Verified by reading; not reviewed by another person | Not applicable | `docs/` |
 | 16 | Automated testing | 2 | Frontend unit tests only | Backend and browser tests | Verified | 291 + 15 + 12 pass | `test-report.md` |
+
+## 2a. Live activation of migration 008 and the hardened backend
+1. Fresh backup (7 tables, 4 photo files): 0 integrity mismatches. Compared with the previous backup, only the expected changes: 6 audit rows from real use and the new consent column.
+2. The certificate in the repository matches Supabase's official download (same SHA-256). Verified TLS worked on the live and test databases; a wrong certificate was refused.
+3. Rehearsal on the live database inside a transaction that was then cancelled: after migration 008 the backend role still had full rights on all 7 tables; `anon` and `authenticated` were refused (error 42501); data hashes were identical; the rollback script restored the permission state exactly.
+4. Migration applied and committed. Data hashes identical before and after.
+5. Backend restarted on the new code. The first live check found that Supabase's session pooler ignored the 15-second query time limit (BUG-011). Fixed, tested (backend 292/292, browser 12/12), backend restarted again.
+6. Final live checks: **45 passed, 0 failed**, with no record changed.
+
+The live checks covered: health; TLS; pool limits (30 simultaneous queries peaked at 10 connections); query time limit; the 3 indexes; RLS on 7 tables and no public grants; login refusal and limiter; tokens for each role; missing and altered tokens; admin-only endpoints; report lists for every role; paging; status history of all 3 reports; signed photo links for administrator and owner; refused public links and other users; statistics; cleaner list, jobs and consent; nearest-cleaner selection with a simulated position (real OSRM, nothing assigned); WebSocket ready, snapshot and origin check; and rate limiting on a temporary second instance.
+
+Not checked live: creating, approving or assigning a real report, and uploads. These write to the live database, so they were tested only on the test project.
 
 ## 3. Issues found, resolved and remaining
 Every defect is in [bug-log.md](bug-log.md). Open: BUG-002 (one unexplained frontend test failure, not seen again). Environmental: BUG-004 (DNS timeouts on the development PC). The other defects are fixed.
@@ -39,7 +51,7 @@ Earlier results are kept for comparison: the preliminary backend run had 204 pas
 ## 4. Changes
 - **Backend:** new `lib/` modules for status flow, district polygons, image checks, signed photos and database TLS; changes to routes, middleware and `app.js`.
 - **Frontend:** password length, resident-only reporting, location consent, API address check at build time. No redesign during this work.
-- **Database:** migration 007 (one column, applied live). Migration 008 (indexes and row-level security, test database only). Live records were unchanged by migration 007 and the bucket change.
+- **Database:** migration 007 (one column, applied live). Migration 008 (indexes, row-level security, removal of public grants; applied live). Live records were unchanged by migration 007 and the bucket change.
 - **Security:** see items 7, 10, 11 and 14.
 
 ## 5. Architecture
@@ -76,8 +88,7 @@ Effort is a rough relative judgement, not a measured estimate. External limits a
 Ready for a demonstration deployment after the steps in [deployment.md](deployment.md); not production-grade. Known limitations are listed there.
 
 ## 9. Recommended next steps
-1. Apply migration 008 to the live database and restart the live backend.
-2. Rotate the test project's password and secret key.
-3. Deploy following the checklist, then test on a real phone.
-4. Phase 3: user testing with residents, cleaners and admins, and measured load tests.
-5. Later: least-privilege database role, paging in the screens, a tested restore.
+1. Rotate the test project's password and secret key.
+2. Deploy following the checklist, then test on a real phone.
+3. Phase 3: user testing with residents, cleaners and admins, and measured load tests.
+4. Later: least-privilege database role, paging in the screens, a tested restore.

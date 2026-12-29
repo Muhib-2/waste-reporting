@@ -23,7 +23,7 @@ node -e "require('dotenv').config({quiet:true});require('./src/lib/supabase').su
 (or Supabase dashboard -> Storage -> report-photos -> Edit bucket -> Public). Older code needs the bucket public to display photos.
 
 ## Migration 008 (indexes and row-level security)
-Applied to the test database only. It changes no row. To undo it:
+Applied to the test and live databases. It changes no row. A rehearsal on the live database showed that the script below restores the permission state exactly. A copy is kept with the backup taken just before the migration (`rollback-008-live.sql`). The live database already had RLS on before 008, so leave RLS on. To undo it:
 ```sql
 DROP INDEX IF EXISTS idx_reports_user, idx_report_updates_report, idx_reports_assigned;
 ```

@@ -6,9 +6,9 @@
 
 ## Steps before deploying
 
-1. Apply `database/migration_008_indexes_rls.sql` to the live database (applied to the test database only).
-2. Restart the live backend on the current code. It was last started before the security hardening, so TLS verification, rate limits and pool limits are not active on it yet.
-3. Compare `backend/certs/supabase-prod-ca-2021.crt` with the certificate offered in the Supabase dashboard (Database settings, SSL). SHA-256: `80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`.
+1. Done: `database/migration_008_indexes_rls.sql` is applied to the live database.
+2. Done: the local backend connected to the live database runs the current code (TLS verification, rate limits, pool limits and query time limit active).
+3. Done: `backend/certs/supabase-prod-ca-2021.crt` is byte-for-byte the same certificate as Supabase's official download (`prod-ca-2021.crt`, same SHA-256: `80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`). You can also compare it with the file in the Supabase dashboard (Database settings, SSL).
 4. Rotate the test project's database password and secret key, which were shared in a chat during development.
 5. Render: create the service from `render.yaml` and enter `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `JWT_SECRET`, `FRONTEND_URL`.
 6. Vercel: root directory `frontend`, set `VITE_API_URL=https://<api-host>/api`, then set `FRONTEND_URL` on Render to the Vercel address.
@@ -30,6 +30,9 @@ The backend connects as `postgres`, which bypasses row-level security. Migration
 | Sessions | The login token is kept in `localStorage`, lasts 1 day, and cannot be revoked individually (disabling the account does block it). |
 | Accounts | No password reset, e-mail verification or multi-factor login. |
 | Lists | The API supports paging but the screens still load the full list. |
+| Performance | No load test and no measurement on cloud hosting. |
+| Location | Live location tracking has not been tested on a real phone with real GPS. |
+| Tests | BUG-002 (one unexplained frontend test failure, not seen again) is still open. |
 | Photos | A signed link can be shared and works until it expires. Photo metadata such as GPS EXIF is not removed. Two old unreferenced after photos are kept on purpose. |
 | Boundaries | Generalised 2020 polygons, not official survey data. |
 | Data | Backups are manual JSON exports; a restore has never been exercised. |
