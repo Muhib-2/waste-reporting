@@ -4,7 +4,8 @@ This is the reference for the REST API in `backend/src`. Field names and respons
 
 - **Base URL (local):** `http://localhost:5000/api`
 - **Format:** JSON for requests and responses. The one exception is `POST /api/reports`, which takes `multipart/form-data`.
-- **CORS:** only the origin in `FRONTEND_URL` is allowed. The default is `http://localhost:5173`.
+- **CORS:** only the origins in `FRONTEND_URL` (comma separated) are allowed. The default is `http://localhost:5173`.
+- **Body size:** JSON bodies up to 100 KB; photos up to 5 MB.
 - **Timestamps** are ISO 8601 strings in UTC, for example `"2026-12-17T08:15:30.123Z"`.
 
 ## Authentication
@@ -26,7 +27,8 @@ The server looks the user up in the database on **every** protected request, so 
 
 | Role | Who | Can do |
 | --- | --- | --- |
-| `resident` | Anyone who registers | Submit reports, see their own reports |
+| `resident` | Anyone who registers | Submit reports (only residents can), see their own reports |
+| `cleaner` | Signs up or is added by an admin; one district | Take and finish jobs, share location while working |
 | `admin` | Area admin, one district (`area_id`) | Manage reports **in their own area only**: change status, delete; send escalations to the administrator; see stats for their area |
 | `superadmin` | The administrator | Everything an admin can do, in **all** areas, plus: manage areas, create and manage admins, assign reports, answer escalations, read the audit log and per-admin stats |
 
@@ -54,7 +56,10 @@ Every error is a JSON object with one field:
 | 400 | Bad input. The message says which field. |
 | 401 | Not logged in, or the token is missing, invalid or expired |
 | 403 | Logged in but not allowed: wrong role, a report outside the admin's area, or a disabled account |
-| 404 | The resource does not exist |
+| 404 | The resource does not exist, or you may not see it |
+| 409 | The status change is not allowed from the current status, or a job was already taken |
+| 413 | JSON body larger than 100 KB |
+| 429 | Rate limit reached (see below) |
 | 500 | Unexpected server error: `{ "error": "Server error" }` |
 
 These auth errors apply to every protected endpoint, so the tables below don't repeat them:
@@ -69,7 +74,17 @@ These auth errors apply to every protected endpoint, so the tables below don't r
 
 Two things to watch for:
 - An unknown path, such as `/api/nope`, returns Express's default **HTML** 404 page, not JSON.
-- Malformed JSON in a request body currently returns `500 Server error`, not 400.
+- Malformed JSON returns `400 Invalid JSON`.
+
+## Rate limits
+
+| Scope | Default | Variable |
+| --- | --- | --- |
+| All `/api` requests except health, per address | 600 per 15 min | `RATE_LIMIT_MAX` |
+| **Failed** logins, per address and also per e-mail | 10 per 15 min | `LOGIN_RATE_LIMIT_MAX` |
+| Sign-ups, per address | 20 per hour | `SIGNUP_RATE_LIMIT_MAX` |
+
+Blocked requests get `429` with `Retry-After`. Counters are held in memory, so each server instance counts separately and a restart clears them. Behind a proxy set `TRUST_PROXY`.
 
 ---
 
@@ -251,7 +266,7 @@ Finds the district for a map pin, so a report reaches that district's admin. The
 | `hint` | No | District name from the browser's OpenStreetMap address lookup (`address.district`), for example `Kuala Muda`. If it matches a district, that district wins. |
 | `state` | No | State from the same lookup (`address.state`). Anything other than `Kedah` returns 404. This catches Penang, Perlis, Perak and Thailand, which fall inside Kedah's rectangle on the map. |
 
-Without a matching `hint`, the district whose main town is nearest to the pin is used. That's usually right, but it can be wrong near a district border, so the form always sends the hint when it has one.
+The district is found from boundary polygons (see `district-boundaries.md`). The nearest main town is used only if the boundary file cannot be loaded.
 
 **200**
 
@@ -259,7 +274,7 @@ Without a matching `hint`, the district whose main town is nearest to the pin is
 { "id": 5, "name": "Langkawi", "main_town": "Kuah", "method": "address" }
 ```
 
-`method` is `address` (matched the hint) or `nearest_town` (the fallback).
+`method` says how the district was found.
 
 **Errors**
 
@@ -363,12 +378,13 @@ The list, detail, create and assign endpoints all return reports in this shape:
 | `latitude` | number | |
 | `longitude` | number | |
 | `address_text` | string or null | |
-| `photo_url` | string or null | A public URL that works directly in `<img src>` |
+| `photo_url`, `after_photo_url` | string or null | **Signed** URL that works in `<img src>` and expires (default 1 hour, `PHOTO_URL_TTL_SECONDS`). The bucket is private. |
+| `cleaner_id`, `cleaner_name`, `cleaner_assigned_at`, `cleaner_done_at`, `cleaner_note` | | Cleaner job fields |
 | `status` | string | One of `submitted`, `verified`, `in_progress`, `resolved`, `rejected` |
 | `created_at` | string | |
 | `updated_at` | string | Changes on a status change or an assignment |
 
-**Status flow:** `submitted` → `verified` → `in_progress` → `resolved`. An admin can also set `rejected`. The API does not enforce this order.
+**Status flow:** `submitted` → `verified` → `in_progress` → `resolved`, plus rejection and reopening. The server enforces the allowed transitions (`backend/src/lib/statusFlow.js`) and answers `409` otherwise. A cleaner's job cannot be resolved before the cleaner has sent an after photo.
 
 **Area rule:** an area admin may change or delete only reports whose `area_id` equals their own `area_id`. Anything else returns `403 This report is not in your area`. A report with no area can only be handled by the superadmin.
 
@@ -376,7 +392,7 @@ The list, detail, create and assign endpoints all return reports in this shape:
 
 Creates a report, optionally with one photo.
 
-**Who:** Logged in
+**Who:** Residents only (others get 403)
 **Headers:** `Authorization: Bearer <token>`. Do **not** set `Content-Type` yourself, because the browser adds the multipart boundary. Send a `FormData`.
 
 **Form fields**
@@ -384,7 +400,7 @@ Creates a report, optionally with one photo.
 | Field | Type | Rules |
 | --- | --- | --- |
 | `category_id` | number | Required. Must be an existing category id. |
-| `area_id` | number | Optional. An existing area id. The form sends the district it detected, which the resident may have changed. If it's left out, the backend picks the district whose main town is nearest to the pin. |
+| `area_id` | number | Optional. An existing area id. The form sends the detected district, which the resident may change. It must match the pin (500 m border tolerance). If left out, the backend detects it from the boundary polygons. |
 | `title` | string | Required. Trimmed, 3 to 120 characters. |
 | `latitude` | number | Required. Between -90 and 90. |
 | `longitude` | number | Required. Between -180 and 180. |
@@ -428,7 +444,7 @@ await fetch(`${API}/reports`, {
   "latitude": 6.1248,
   "longitude": 100.3678,
   "address_text": "Jalan Pasar, Alor Setar",
-  "photo_url": "https://vtzldpkltsrcbctcvsvb.supabase.co/storage/v1/object/public/report-photos/7/1734423330123-3f2b....png",
+  "photo_url": "https://<project>.supabase.co/storage/v1/object/sign/report-photos/7/1734423330123-3f2b....png?token=...",
   "status": "submitted",
   "created_at": "2026-12-17T08:15:30.123Z",
   "updated_at": "2026-12-17T08:15:30.123Z"
@@ -444,6 +460,8 @@ await fetch(`${API}/reports`, {
 | 400 | `This location is outside Kedah, so no district can handle it`: no `area_id` was sent and the pin is outside Kedah |
 | 400 | `Category does not exist` |
 | 400 | `Area does not exist` |
+| 400 | `The chosen district does not match the map pin` |
+| 400 | The file content is not a valid JPG or PNG of the declared type |
 | 400 | `Title must be 3 to 120 characters` |
 | 400 | `Latitude must be between -90 and 90` |
 | 400 | `Longitude must be between -180 and 180` |
@@ -459,8 +477,8 @@ await fetch(`${API}/reports`, {
 
 Lists reports, newest first.
 
-**Who:** Anyone. A token is needed for `mine=true` and `managed=true`.
-**Headers:** `Authorization: Bearer <token>`, optional. An invalid token here is ignored, not rejected.
+**Who:** Logged in. A resident sees only their own reports, an area admin only their district, the superadmin all.
+**Headers:** `Authorization: Bearer <token>`
 
 **Query parameters (all optional; they can be combined)**
 
@@ -474,6 +492,11 @@ Lists reports, newest first.
 | `mine` | `?mine=true` | Only the logged-in user's reports |
 | `managed` | `?managed=true` | The admin work list. **Admin:** always limited to their own area; any `area_id` sent is ignored. **Superadmin:** all areas, or one with `area_id`. |
 
+| `limit` | `?limit=50` | Optional paging, 1 to 200 (default 50 when only `offset` is sent) |
+| `offset` | `?offset=50` | Rows to skip |
+
+Without `limit`/`offset` the full list is returned. With them, the header `X-Total-Count` gives the number of matches.
+
 **200:** an array of [report objects](#report-object), which may be empty
 
 **Errors**
@@ -485,16 +508,16 @@ Lists reports, newest first.
 | 400 | `Invalid area_id filter` |
 | 400 | `from must be a date in YYYY-MM-DD format` |
 | 400 | `to must be a date in YYYY-MM-DD format` |
-| 401 | `Log in to see your reports`: `mine=true` without a valid token |
-| 401 | `Not logged in`: `managed=true` without a valid token |
+| 400 | `limit must be between 1 and 200`, `offset must be 0 or more` |
+| 401 | No valid token |
 | 403 | `Admins only`: `managed=true` by a resident |
 
 ### `GET /api/reports/:id`
 
 One report with its status history, oldest change first.
 
-**Who:** Anyone
-**Headers:** none
+**Who:** The reporter, the assigned cleaner, or an admin who manages it. Others get `404`.
+**Headers:** `Authorization: Bearer <token>`
 
 **200:** a [report object](#report-object) plus `history`
 
@@ -551,7 +574,7 @@ Changes a report's status and records the change in its history and in the audit
 | Field | Type | Rules |
 | --- | --- | --- |
 | `status` | string | Required. One of `submitted`, `verified`, `in_progress`, `resolved`, `rejected`. |
-| `note` | string | Optional. At most 1000 characters. |
+| `note` | string | Optional, but required for `rejected`. At most 1000 characters. |
 
 ```json
 { "status": "verified", "note": "Checked on site" }
@@ -572,6 +595,7 @@ Changes a report's status and records the change in its history and in the audit
 | 401 / 403 | See [Errors](#errors) |
 | 403 | `This report is not in your area` |
 | 404 | `Report not found` |
+| 409 | The transition is not allowed |
 
 ### `PATCH /api/reports/:id/assign`
 
@@ -606,7 +630,7 @@ Moves a report to an area and, optionally, assigns it to one admin of that area.
 
 ### `DELETE /api/reports/:id`
 
-Deletes a report, its status history, and its photo in storage if it has one.
+Deletes a report, its status history, and both of its photos in storage.
 
 **Who:** Admin (own area only) or superadmin (any report)
 **Headers:** `Authorization: Bearer <token>`
@@ -1055,12 +1079,13 @@ Newest first, with paging.
 | `GET /api/categories` | Anyone |
 | `GET /api/areas` | Anyone |
 | `GET /api/areas/detect` | Anyone |
+| `GET /api/stats/public` | Anyone |
 | `POST /api/areas` | Superadmin |
 | `PATCH /api/areas/:id` | Superadmin |
 | `DELETE /api/areas/:id` | Superadmin |
-| `POST /api/reports` | Logged in |
-| `GET /api/reports` | Anyone (`mine=true` needs a login; `managed=true` needs an admin or superadmin) |
-| `GET /api/reports/:id` | Anyone |
+| `POST /api/reports` | Resident |
+| `GET /api/reports` | Logged in (scoped by role) |
+| `GET /api/reports/:id` | Reporter, assigned cleaner, managing admin |
 | `PATCH /api/reports/:id/status` | Admin (own area) or superadmin |
 | `PATCH /api/reports/:id/assign` | Superadmin |
 | `DELETE /api/reports/:id` | Admin (own area) or superadmin |
@@ -1102,16 +1127,17 @@ Other changes:
 
 ### Cleaner sign-up, location and open jobs (Phase 2d)
 
-Migrations: `database/migration_005_cleaner_signup.sql` (`approval_status` on users); `migration_006_remove_location.sql` removed the location columns again: cleaners' locations are not tracked.
+Migrations: `005_cleaner_signup` (`approval_status`), `006_remove_location` (no location columns: positions are never stored), `007_location_consent` (time of consent), `008_indexes_rls` (indexes, row-level security).
 
 | Method | Path | Who | Body | Notes |
 |---|---|---|---|---|
-| POST | `/api/auth/register-cleaner` | anyone | `name, email, password (8+), phone, area_id` | Creates a **pending** cleaner. Login returns 403 until approved. |
+| POST | `/api/auth/register-cleaner` | anyone | `name, email, password (8+), phone, area_id` | Creates a **pending** cleaner. Also needs `location_consent: true`. Login returns 403 until approved. |
 | PATCH | `/api/cleaners/:id/approval` | admin of that district, superadmin | `approve: true/false` | Only for pending cleaners. |
 | GET | `/api/jobs/available` | cleaner | | Approved (`verified`) reports in the cleaner's district that no cleaner has taken. |
+| GET / POST / DELETE | `/api/jobs/consent` | cleaner | | Read, give or withdraw consent to share location. Withdrawing removes the cleaner from the admin map at once. |
 | POST | `/api/jobs/:id/take` | cleaner | | First cleaner wins; 409 if already taken or not in their district. Status becomes `in_progress`. |
 
-`GET /api/cleaners` now also returns `approval_status`. The admin's map uses the locations of jobs (`GET /api/reports?status=in_progress&managed=true`), never the cleaners' own location.
+`GET /api/cleaners` now also returns `approval_status`. Live positions are described below.
 
 ### Live cleaner tracking (WebSocket) and routing (OSRM)
 
@@ -1121,10 +1147,11 @@ No database change: live positions are kept **in server memory only** and remove
 
 | Direction | Message | Notes |
 |---|---|---|
+| handshake | `Origin` header | Only the `FRONTEND_URL` origins; others get 403. Messages are limited to 4 KB. |
 | client → server | `{type:'auth', token}` | Must be sent first (within 10 s). Invalid token or disabled account: socket closed (4001). |
 | server → client | `{type:'ready', role}` | |
 | server → admin | `{type:'snapshot', cleaners:[{id,name,area_id,lat,lng,at}]}` | On connect. Area admin: own district only; superadmin: all. |
-| cleaner → server | `{type:'location', lat, lng}` | Only accepted from cleaners. Sent about every 15 s while "On duty". |
+| cleaner → server | `{type:'location', lat, lng}` | Only accepted from approved, active cleaners who gave consent (otherwise `{type:'consent_required'}`). Numbers only. Sent about every 15 s while the jobs page is open. |
 | cleaner → server | `{type:'off'}` | Off duty: position removed. |
 | server → admin | `{type:'cleaner', id,name,area_id,lat,lng,at}` / `{type:'cleaner_off', id}` | Live updates for the admin's district. |
 

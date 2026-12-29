@@ -19,3 +19,14 @@ SUPABASE_SERVICE_KEY=    # Project Settings -> API -> service_role key (keep sec
 JWT_SECRET=              # any long random string, different from the live one
 IS_TEST_DATABASE=yes
 ```
+
+## Browser tests (Playwright)
+They use the same test project and `backend/.env.test`, and start their own API (port 5055) and frontend (port 5199).
+```
+cd e2e
+npm install
+npx playwright install chromium
+npx playwright test
+```
+Do not run them at the same time as the backend tests: both use the same test database and photo bucket.
+`osrm.spec.js` and one assignment test call the public OSRM server, so they need internet access.

@@ -70,3 +70,18 @@ Local DNS timeouts (BUG-004) cancelled some runs; they were repeated and the rep
 - Verification: bucket `public=false`; all 4 files still stored (the 2 unreferenced after photos under `after/20/` were kept, nothing deleted); for both reports with photos the administrator and the owner received signed URLs that loaded (HTTP 200, 1,002,558 bytes); the old public URLs now answer HTTP 400; anonymous requests 401; every other resident, other-district admin and unassigned cleaner got 404 and no URL. One check in my script reported cleaner #57 receiving report 19 - #57 is the cleaner assigned to that report, so this is authorised (script error, not a defect).
 - Records: areas, categories, escalations, report_updates and reports are identical to the pre-migration backup (hash). `users` differs only by the new column. `audit_log` has 6 new rows (ids 192-197, 18:23-18:26 UTC) from real use of the app after the restart: two cleaners gave location consent through the new "I agree" button, a district admin logged in and deactivated/reactivated a cleaner, the administrator logged in. None came from the scripts. These real logins are the first evidence that the password login path works on the new backend.
 - Frontend: no frontend file changed for this step; images get their URL from the API as before.
+
+## Stage 4 - security and database hardening
+- **TLS:** the database connection previously did not verify the server certificate (`rejectUnauthorized: false`). Verification with the system certificates failed, so the public Supabase root certificate was added (`backend/certs/`). Result: verified connection works on the test and live databases; a wrong certificate is refused.
+- **Rate limits:** general 600 per 15 minutes per address; failed logins 10 per 15 minutes per address and per e-mail; sign-ups 20 per hour. Request body limit 100 KB; login tokens restricted to HS256; the server refuses to start with a JWT secret under 32 characters.
+- **Database pool:** maximum size, idle, connection and statement time limits, and an error listener.
+- **Pagination:** optional on `GET /api/reports`. The screens still load the full list.
+- **Indexes and row-level security:** `migration_008_indexes_rls.sql`, applied to the **test database only**. Finding on the live database: RLS was on with no policies, but the public `anon` and `authenticated` roles still held all table privileges; the backend role is `postgres` and bypasses RLS.
+- **Deployment preparation:** `render.yaml`, `frontend/vercel.json`, environment examples; a production build fails if `VITE_API_URL` is empty.
+- The running live backend has **not** been restarted on this code.
+
+## Stage 5 - browser tests
+New `e2e/` folder (Playwright). It runs its own API (port 5055) and frontend (port 5199) against the test project. Results and limits are in `test-report.md`, section 7. No UI change was made.
+
+## Stage 6 - final runs and documentation
+Backend 291/291, frontend 15/15, browser 12/12. README rewritten (the original plan is kept as `implementation-plan.md`), API reference updated, `deployment.md` and `final-report.md` added. Nothing was pushed or deployed.

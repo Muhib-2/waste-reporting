@@ -7,7 +7,7 @@ should be drawn from them.
 ## 1. Preliminary run (before the improvements in sections 2-5)
 Backend 207 tests (unit 11 + integration 196, counting 6 tests that were cancelled once by a test-file structure error and then fixed): **204 passed, 3 failed**. The 3 failures were the image upload content checks (BUG-003). Frontend (Vitest): 15 passed.
 
-## 2. Final combined run (`npm test` in `backend/`, one command, all files in sequence)
+## 2. Combined run before the security hardening (`npm test` in `backend/`, one command, all files in sequence)
 | Result | Count |
 |---|---|
 | Tests | 277 |
@@ -49,7 +49,7 @@ BUG-003 (uploads trusted the declared type), BUG-006 (an oversized WebSocket mes
 ## 4. Environmental failures vs application defects
 Intermittent `getaddrinfo ENOTFOUND` errors from this PC's DNS resolver cancelled several earlier single-file runs (BUG-004). They are not application defects: `nslookup` timed out while connectivity to 8.8.8.8 worked, and re-running passed. The final combined run had none.
 
-## 5. What is NOT covered
+## 5. What was NOT covered at the time of the run in section 2 (see section 7 for the current list)
 - The browser interface (no end-to-end browser tests; the UI was only built, not driven).
 - The cleaner's phone GPS and the frontend WebSocket reconnect timer (`frontend/src/live.js`); only the server side of reconnection is tested.
 - The real public OSRM server (stubbed; the fallback path and the call format are tested).
@@ -60,3 +60,34 @@ Intermittent `getaddrinfo ENOTFOUND` errors from this PC's DNS resolver cancelle
 
 ## 6. Test data cleanup
 Each file deletes the users, reports, history, audit rows and stored photos it created. After the final run the test database held 0 reports, 0 audit rows, 0 status updates, 0 stored photos and 1 leftover test user from an earlier interrupted run. Nothing was ever written to the live database by the test suite.
+
+## 7. Final runs, after the security hardening and browser tests
+| Run | Tests | Passed | Failed | Duration |
+|---|---|---|---|---|
+| Backend, `npm test` in `backend/` | 291 | **291** | 0 | 6 min 3 s |
+| Frontend, `npm test` in `frontend/` | 15 | **15** | 0 | 1.6 s |
+| Browser, `npx playwright test` in `e2e/` | 12 | **12** | 0 | 1.8 min |
+
+The backend total is the 277 tests of section 2 plus 11 in `security.test.js` (rate limits, headers, TLS, pagination) and 3 in `dbAccess.test.js` (direct database access after migration 008). The backend runner reported 0 cancelled and 0 skipped.
+
+The first complete browser run had 10 passed and **2 failed**. The test expected a redirect when a role opens another role's page, but the application shows "You are not allowed to view this page." on purpose. The test was corrected; no application code changed.
+
+### Browser tests
+| File | Tests | What they do |
+|---|---|---|
+| `lifecycle.spec.js` | 5 | Sign-up, login, report with photo and map pin; approval and manual assignment; consent, location sharing and after photo; verification, resolution, dashboard and map; automatic assignment |
+| `access.spec.js` | 3 | Visitors and wrong password; roles cannot open other roles' pages |
+| `mobile.spec.js` | 3 | Pages fit a 390 x 844 screen; menu opens |
+| `osrm.spec.js` | 1 | Real OSRM server: distance, time and route (two requests) |
+
+The automatic assignment test also makes one real OSRM request from the backend.
+
+## 8. What is still NOT covered
+- Real phones, real GPS, and browsers other than desktop Chromium (phone size is emulated).
+- Map tiles and Nominatim address lookup (replaced by stubs in browser tests).
+- The frontend WebSocket reconnect timer (`frontend/src/live.js`); server-side reconnection is tested.
+- Load and performance. No performance measurement was made.
+- A deployed environment. The live database was checked only as described in the stabilization log.
+
+## 9. Cleanup after the final runs
+The test database held 0 reports, 0 audit rows, 0 status updates and 1 leftover user from an earlier interrupted run.
