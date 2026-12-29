@@ -1,0 +1,29 @@
+# Render blueprint for the API (not deployed). Secrets are entered in the Render dashboard, never here.
+services:
+  - type: web
+    name: kedah-waste-api
+    runtime: node
+    plan: free
+    region: frankfurt        # nearest Render region to the eu-west-1 database
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: FRONTEND_URL
+        sync: false

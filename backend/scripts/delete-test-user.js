@@ -1,11 +1,12 @@
 const path = require('path');
+const { sslConfig } = require('../src/lib/dbSsl');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true });
 const { Client } = require('pg');
 
 const email = process.argv[2] || 'test@example.com';
 
 (async () => {
-  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: sslConfig() });
   await client.connect();
   try {
     const del = await client.query('DELETE FROM users WHERE email = $1', [email]);

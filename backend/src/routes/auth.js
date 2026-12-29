@@ -88,7 +88,7 @@ router.post('/login', async (req, res, next) => {
     if (user.approval_status === 'rejected') return res.status(403).json({ error: 'Your cleaner account was not approved' });
     if (!user.is_active) return res.status(403).json({ error: 'Account disabled' });
 
-    const token = jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1d' });
+    const token = jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '1d', algorithm: 'HS256' });
     if (isAdminRole(user.role)) await logAction(user.id, 'login', 'user', user.id, { role: user.role });
     res.json({
       token,

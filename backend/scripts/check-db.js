@@ -1,9 +1,10 @@
 const path = require('path');
+const { sslConfig } = require('../src/lib/dbSsl');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true });
 const { Client } = require('pg');
 
 (async () => {
-  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: sslConfig() });
   await client.connect();
   try {
     const t = await client.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name");

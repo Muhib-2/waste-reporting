@@ -2,6 +2,7 @@
 // Usage (from backend/): node scripts/create-admin.js [--role admin|superadmin] [--area "<area name>"]
 // Default role is admin, which needs --area. A superadmin (administrator) has no area.
 const path = require('path');
+const { sslConfig } = require('../src/lib/dbSsl');
 const readline = require('readline');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true });
 const bcrypt = require('bcrypt');
@@ -58,7 +59,7 @@ async function main() {
   const email = (await ask('Email: ')).trim().toLowerCase();
   if (!EMAIL_RE.test(email) || email.length > 150) throw new Error('That is not a valid email');
 
-  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: sslConfig() });
   await client.connect();
   try {
     const areaId = args.role === 'admin' ? await findAreaId(client, args.area) : null;

@@ -98,6 +98,8 @@ CREATE INDEX idx_users_role_area ON users(role, area_id);
 CREATE INDEX idx_audit_actor ON audit_log(actor_id);
 CREATE INDEX idx_audit_created ON audit_log(created_at);
 
+-- Then run migration_008_indexes_rls.sql (indexes on ownership/history, RLS, no access for anon/authenticated).
+
 INSERT INTO categories (name) VALUES
   ('Illegal dumping'), ('Overflowing bin'), ('Missed collection'),
   ('Hazardous waste'), ('River or drain litter'), ('Other');

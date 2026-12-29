@@ -1,13 +1,14 @@
 // Builds the schema, districts and photo bucket in the TEST Supabase project only.
 // Run: node test/provision-test-db.js   (setup-env.js refuses anything that is not the test project)
 require('./setup-env');
+const { sslConfig } = require('../src/lib/dbSsl');
 const fs = require('fs'), path = require('path');
 const { Client } = require('pg');
 const { createClient } = require('@supabase/supabase-js');
 
 (async () => {
   const dbDir = path.join(__dirname, '..', '..', 'database');
-  const c = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+  const c = new Client({ connectionString: process.env.DATABASE_URL, ssl: sslConfig() });
   await c.connect();
   const have = await c.query("SELECT count(*)::int n FROM information_schema.tables WHERE table_schema='public'");
   if (have.rows[0].n > 0) { console.log('Tables already exist, schema not re-applied.'); }
@@ -18,6 +19,7 @@ const { createClient } = require('@supabase/supabase-js');
   }
   // Later additive migrations (safe to repeat).
   await c.query(fs.readFileSync(path.join(dbDir, 'migration_007_location_consent.sql'), 'utf8'));
+  await c.query(fs.readFileSync(path.join(dbDir, 'migration_008_indexes_rls.sql'), 'utf8'));
   const t = await c.query("SELECT (SELECT count(*) FROM areas)::int areas, (SELECT count(*) FROM categories)::int categories");
   console.log('rows:', t.rows[0]);
   await c.end();

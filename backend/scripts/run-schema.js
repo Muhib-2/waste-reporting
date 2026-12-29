@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { sslConfig } = require('../src/lib/dbSsl');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { Client } = require('pg');
@@ -8,7 +9,7 @@ async function main() {
   const sql = fs.readFileSync(path.join(__dirname, '..', '..', 'database', 'schema.sql'), 'utf8');
   const client = new Client({
     connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false },
+    ssl: sslConfig(),
   });
   await client.connect();
   try {

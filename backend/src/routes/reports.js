@@ -135,7 +135,20 @@ router.get('/', requireAuth, async (req, res, next) => {
     if (req.user.role === 'admin' && q.mine !== 'true') areaFilter = req.user.area_id ?? -1;
     if (areaFilter !== null) add('r.area_id = ?', areaFilter);
 
-    const sql = `${REPORT_SELECT}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY r.created_at DESC, r.id DESC`;
+    // Optional pagination: ?limit=&offset=. Without limit the full list is returned as before, so no
+    // existing screen silently loses reports. With limit, X-Total-Count gives the full number of matches.
+    const whereSql = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+    let page = '';
+    if (q.limit !== undefined || q.offset !== undefined) {
+      const limit = q.limit === undefined ? 50 : toInt(q.limit);
+      const offset = q.offset === undefined ? 0 : Number(q.offset);
+      if (!limit || limit > 200) return res.status(400).json({ error: 'limit must be between 1 and 200' });
+      if (!Number.isInteger(offset) || offset < 0) return res.status(400).json({ error: 'offset must be 0 or more' });
+      const total = await pool.query(`SELECT count(*)::int AS n FROM reports r${whereSql}`, params);
+      res.set('X-Total-Count', String(total.rows[0].n));
+      page = ` LIMIT ${limit} OFFSET ${offset}`;
+    }
+    const sql = `${REPORT_SELECT}${whereSql} ORDER BY r.created_at DESC, r.id DESC${page}`;
     const { rows } = await pool.query(sql, params);
     res.json(rows);
   } catch (err) {

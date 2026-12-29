@@ -16,4 +16,7 @@ if (live.DATABASE_URL && test.DATABASE_URL === live.DATABASE_URL) fail('DATABASE
 if (live.SUPABASE_URL && test.SUPABASE_URL === live.SUPABASE_URL) fail('SUPABASE_URL in .env.test equals the live SUPABASE_URL.');
 
 // process.env wins over dotenv's later load of .env (dotenv never overrides existing vars).
+// The suites make hundreds of requests from one address; rate limiting has its own test file, which sets
+// small limits before requiring the app.
+for (const k of ['RATE_LIMIT_MAX', 'LOGIN_RATE_LIMIT_MAX', 'SIGNUP_RATE_LIMIT_MAX']) if (!process.env[k]) process.env[k] = '100000';
 Object.assign(process.env, test, { NODE_ENV: 'test' });

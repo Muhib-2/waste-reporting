@@ -1,5 +1,6 @@
 // Checks that the Phase 2b tables and columns exist and areas is seeded.
 const path = require('path');
+const { sslConfig } = require('../src/lib/dbSsl');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true });
 const { Client } = require('pg');
 
@@ -12,7 +13,7 @@ const expected = {
 };
 
 (async () => {
-  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: sslConfig() });
   await client.connect();
   let ok = true;
   try {

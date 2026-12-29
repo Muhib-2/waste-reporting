@@ -2,6 +2,7 @@
 // Usage: node scripts/make-admin.js <email> [--role admin|superadmin] [--area "<area name>"]
 // An area admin (--role admin, the default) needs --area. A superadmin has no area.
 const path = require('path');
+const { sslConfig } = require('../src/lib/dbSsl');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true });
 const { Client } = require('pg');
 const { parseRoleArgs, findAreaId } = require('./lib-args');
@@ -12,7 +13,7 @@ const { parseRoleArgs, findAreaId } = require('./lib-args');
   if (!email) throw new Error('Usage: node scripts/make-admin.js <email> [--role admin|superadmin] [--area "<area name>"]');
   if (args.role === 'admin' && !args.area) throw new Error('An area admin needs --area "<area name>"');
 
-  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+  const client = new Client({ connectionString: process.env.DATABASE_URL, ssl: sslConfig() });
   await client.connect();
   try {
     const areaId = args.role === 'admin' ? await findAreaId(client, args.area) : null;

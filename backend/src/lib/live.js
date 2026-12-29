@@ -29,7 +29,7 @@ function removeCleaner(id) {
 
 async function authenticate(token) {
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     const { rows } = await pool.query(
       'SELECT id, name, role, area_id, is_active, approval_status, location_consent_at FROM users WHERE id = $1', [payload.id]
     );
