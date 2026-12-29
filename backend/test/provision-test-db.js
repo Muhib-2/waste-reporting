@@ -16,6 +16,8 @@ const { createClient } = require('@supabase/supabase-js');
     await c.query(fs.readFileSync(path.join(dbDir, 'seed_areas.sql'), 'utf8'));
     console.log('Schema and districts applied.');
   }
+  // Later additive migrations (safe to repeat).
+  await c.query(fs.readFileSync(path.join(dbDir, 'migration_007_location_consent.sql'), 'utf8'));
   const t = await c.query("SELECT (SELECT count(*) FROM areas)::int areas, (SELECT count(*) FROM categories)::int categories");
   console.log('rows:', t.rows[0]);
   await c.end();

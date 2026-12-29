@@ -7,6 +7,7 @@
 const { WebSocketServer } = require('ws');
 const jwt = require('jsonwebtoken');
 const pool = require('../db');
+const { originAllowed } = require('./origins');
 
 const positions = new Map(); // cleanerId -> { id, name, area_id, lat, lng, at }
 const clients = new Set(); // authenticated sockets: ws.user = { id, name, role, area_id }
@@ -29,19 +30,30 @@ function removeCleaner(id) {
 async function authenticate(token) {
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
-    const { rows } = await pool.query('SELECT id, name, role, area_id, is_active FROM users WHERE id = $1', [payload.id]);
+    const { rows } = await pool.query(
+      'SELECT id, name, role, area_id, is_active, approval_status, location_consent_at FROM users WHERE id = $1', [payload.id]
+    );
     const u = rows[0];
-    return u && u.is_active ? { id: u.id, name: u.name, role: u.role, area_id: u.area_id } : null;
+    // Only active, approved accounts may connect.
+    if (!u || !u.is_active || u.approval_status !== 'approved') return null;
+    return { id: u.id, name: u.name, role: u.role, area_id: u.area_id, consent: !!u.location_consent_at };
   } catch {
     return null;
   }
 }
 
 function attach(server) {
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4 * 1024 });
+  const wss = new WebSocketServer({
+    server, path: '/ws', maxPayload: 4 * 1024,
+    // Browsers always send Origin: refuse pages of other sites (cross-site WebSocket hijacking).
+    verifyClient: ({ origin }, done) => done(originAllowed(origin), 403, 'Origin not allowed'),
+  });
 
   wss.on('connection', (ws) => {
     ws.user = null;
+    // Without a listener, a protocol error (for example a message over the size limit) would be an
+    // uncaught exception and stop the whole server. The socket is closed by the library; just ignore the event.
+    ws.on('error', () => {});
     // Close sockets that never authenticate.
     const authTimer = setTimeout(() => { if (!ws.user) ws.close(4001, 'Not authenticated'); }, 10000);
 
@@ -66,8 +78,12 @@ function attach(server) {
       if (!ws.user || ws.user.role !== 'cleaner') return;
 
       if (msg.type === 'location') {
-        const lat = Number(msg.lat);
-        const lng = Number(msg.lng);
+        // No recorded consent, no sharing.
+        if (!ws.user.consent) return send(ws, { type: 'consent_required' });
+        // Real numbers only: Number(null), Number('') and Number(true) would otherwise become 0 or 1.
+        if (typeof msg.lat !== 'number' || typeof msg.lng !== 'number') return;
+        const lat = msg.lat;
+        const lng = msg.lng;
         if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
         const p = { id: ws.user.id, name: ws.user.name, area_id: ws.user.area_id, lat, lng, at: new Date().toISOString() };
         positions.set(p.id, p);
@@ -87,8 +103,7 @@ function attach(server) {
 
   // Housekeeping: stale positions and dead sockets.
   const timer = setInterval(() => {
-    const now = Date.now();
-    for (const p of positions.values()) if (now - new Date(p.at).getTime() > MAX_AGE_MS) removeCleaner(p.id);
+    sweepStale();
     for (const ws of clients) {
       if (ws.alive === false) { ws.terminate(); continue; }
       ws.alive = false;
@@ -100,8 +115,19 @@ function attach(server) {
   return wss;
 }
 
+// Drops positions that were not refreshed for MAX_AGE_MS.
+function sweepStale(now = Date.now()) {
+  for (const p of [...positions.values()]) if (now - new Date(p.at).getTime() > MAX_AGE_MS) removeCleaner(p.id);
+}
+
+// A cleaner gave or withdrew consent: update their open sockets, and stop showing them at once on withdrawal.
+function setConsent(userId, consent) {
+  for (const ws of clients) if (ws.user?.id === userId) ws.user.consent = consent;
+  if (!consent) removeCleaner(userId);
+}
+
 // Working cleaners of one district (for automatic job giving).
 const onlineCleaners = (areaId) => [...positions.values()].filter((p) => p.area_id === areaId);
 const onlineAreas = () => [...new Set([...positions.values()].map((p) => p.area_id).filter((a) => a != null))];
 
-module.exports = { attach, onlineCleaners, onlineAreas };
+module.exports = { attach, onlineCleaners, onlineAreas, sweepStale, setConsent, MAX_AGE_MS };

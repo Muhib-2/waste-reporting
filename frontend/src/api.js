@@ -81,6 +81,9 @@ const real = {
   jobs: () => request('/jobs').then((list) => list.map(toReport)),
   availableJobs: () => request('/jobs/available').then((list) => list.map(toReport)),
   takeJob: (id) => request(`/jobs/${id}/take`, { method: 'POST' }).then(toReport),
+  locationConsent: () => request('/jobs/consent'),
+  giveLocationConsent: () => request('/jobs/consent', { method: 'POST' }),
+  withdrawLocationConsent: () => request('/jobs/consent', { method: 'DELETE' }),
   registerCleaner: (body) => request('/auth/register-cleaner', { method: 'POST', body }),
   approveCleaner: (id, approve) => request(`/cleaners/${id}/approval`, { method: 'PATCH', body: { approve } }),
   finishJob: (id, formData) => request(`/jobs/${id}/done`, { method: 'POST', form: formData }).then(toReport),
@@ -278,6 +281,7 @@ Object.assign(fake, {
   cleaners: () => wait([]), createCleaner: needsBackend, updateCleaner: needsBackend, assignCleaner: needsBackend,
   sendBack: needsBackend, jobs: () => wait([]), finishJob: needsBackend,
   availableJobs: () => wait([]), takeJob: needsBackend,
+  locationConsent: () => wait({ consented: false }), giveLocationConsent: needsBackend, withdrawLocationConsent: needsBackend,
   registerCleaner: needsBackend, approveCleaner: needsBackend,
 });
 

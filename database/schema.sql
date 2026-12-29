@@ -22,6 +22,7 @@ CREATE TABLE users (
   phone VARCHAR(20),
   approval_status VARCHAR(10) NOT NULL DEFAULT 'approved'
     CHECK (approval_status IN ('pending','approved','rejected')),
+  location_consent_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT now(),
   CONSTRAINT users_role_check CHECK (role IN ('resident','admin','superadmin','cleaner'))
 );

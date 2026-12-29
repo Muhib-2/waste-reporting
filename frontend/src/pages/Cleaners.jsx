@@ -34,7 +34,7 @@ function FitAll({ points }) {
 }
 
 // Where the team is working: the location of every job a cleaner has now.
-// It uses the report's location only; cleaners are never tracked.
+// The pins are the job locations. Cleaners' own live positions are shown separately, only while they share them.
 function JobsMap({ jobs, live = [] }) {
   const center = jobs.length
     ? [jobs.reduce((n, r) => n + r.latitude, 0) / jobs.length, jobs.reduce((n, r) => n + r.longitude, 0) / jobs.length]

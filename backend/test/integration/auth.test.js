@@ -45,7 +45,7 @@ describe('authentication', () => {
 
   it('cleaner sign-up is created pending and inactive, and cannot log in', async () => {
     const email = `${h.TAG}-cl@test.local`;
-    const r = await request(app).post('/api/auth/register-cleaner').send({ name: 'C', email, password: 'longenough1', phone: '0123456789', area_id: kotaSetar });
+    const r = await request(app).post('/api/auth/register-cleaner').send({ name: 'C', email, password: 'longenough1', phone: '0123456789', area_id: kotaSetar, location_consent: true });
     assert.equal(r.status, 201);
     assert.equal(r.body.approval_status, 'pending');
     const row = (await h.pool.query('SELECT is_active, approval_status, role FROM users WHERE id = $1', [r.body.id])).rows[0];
@@ -56,8 +56,27 @@ describe('authentication', () => {
     await h.pool.query('DELETE FROM users WHERE id = $1', [r.body.id]);
   });
 
+  it('cleaner sign-up without location consent is refused (400) and records nothing', async () => {
+    const email = `${h.TAG}-nc@test.local`;
+    const r = await request(app).post('/api/auth/register-cleaner').send({ name: 'C', email, password: 'longenough1', phone: '0123456789', area_id: kotaSetar });
+    assert.equal(r.status, 400);
+    assert.equal((await h.pool.query('SELECT 1 FROM users WHERE email = $1', [email])).rowCount, 0);
+    const r2 = await request(app).post('/api/auth/register-cleaner').send({ name: 'C', email, password: 'longenough1', phone: '0123456789', area_id: kotaSetar, location_consent: 'yes' });
+    assert.equal(r2.status, 400, 'only boolean true counts');
+  });
+
+  it('cleaner sign-up with consent stores the consent time', async () => {
+    const email = `${h.TAG}-yc@test.local`;
+    const r = await request(app).post('/api/auth/register-cleaner').send({ name: 'C', email, password: 'longenough1', phone: '0123456789', area_id: kotaSetar, location_consent: true });
+    assert.equal(r.status, 201);
+    const row = (await h.pool.query('SELECT location_consent_at FROM users WHERE id = $1', [r.body.id])).rows[0];
+    assert.ok(row.location_consent_at);
+    await h.pool.query('DELETE FROM audit_log WHERE actor_id = $1', [r.body.id]);
+    await h.pool.query('DELETE FROM users WHERE id = $1', [r.body.id]);
+  });
+
   it('cleaner sign-up validates phone, district and password', async () => {
-    const base = { name: 'C', email: `${h.TAG}-cl2@test.local`, password: 'longenough1', phone: '0123456789', area_id: kotaSetar };
+    const base = { name: 'C', email: `${h.TAG}-cl2@test.local`, password: 'longenough1', phone: '0123456789', area_id: kotaSetar, location_consent: true };
     assert.equal((await request(app).post('/api/auth/register-cleaner').send({ ...base, phone: 'abc' })).status, 400);
     assert.equal((await request(app).post('/api/auth/register-cleaner').send({ ...base, area_id: 999999 })).status, 400);
     assert.equal((await request(app).post('/api/auth/register-cleaner').send({ ...base, password: 'short' })).status, 400);

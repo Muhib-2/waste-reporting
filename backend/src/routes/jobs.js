@@ -6,6 +6,7 @@ const { requireCleaner } = require('../middleware/role');
 const uploadPhoto = require('../middleware/upload');
 const { supabase, BUCKET } = require('../lib/supabase');
 const { signedPhotos, removeObjects } = require('../lib/photos');
+const live = require('../lib/live');
 const { logAction } = require('../lib/audit');
 const { REPORT_SELECT } = require('../lib/reportSelect');
 const { toInt, optionalText } = require('../lib/validate');
@@ -14,6 +15,33 @@ const { toInt, optionalText } = require('../lib/validate');
 const router = express.Router();
 router.use(signedPhotos);
 router.use(requireAuth, requireCleaner);
+
+// Location sharing consent. Positions are only accepted over the WebSocket for cleaners who agreed.
+// GET /api/jobs/consent -> { consented, at }
+router.get('/consent', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query('SELECT location_consent_at FROM users WHERE id = $1', [req.user.id]);
+    res.json({ consented: !!rows[0]?.location_consent_at, at: rows[0]?.location_consent_at ?? null });
+  } catch (err) { next(err); }
+});
+// POST /api/jobs/consent -> the cleaner agrees (the time is recorded; locations themselves are never stored)
+router.post('/consent', async (req, res, next) => {
+  try {
+    await pool.query('UPDATE users SET location_consent_at = COALESCE(location_consent_at, now()) WHERE id = $1', [req.user.id]);
+    await logAction(req.user.id, 'location_consent_given', 'user', req.user.id);
+    live.setConsent(req.user.id, true);
+    res.json({ consented: true });
+  } catch (err) { next(err); }
+});
+// DELETE /api/jobs/consent -> the cleaner withdraws; they disappear from the admin map at once
+router.delete('/consent', async (req, res, next) => {
+  try {
+    await pool.query('UPDATE users SET location_consent_at = NULL WHERE id = $1', [req.user.id]);
+    await logAction(req.user.id, 'location_consent_withdrawn', 'user', req.user.id);
+    live.setConsent(req.user.id, false);
+    res.json({ consented: false });
+  } catch (err) { next(err); }
+});
 
 // GET /api/jobs  -> open jobs first, then the ones waiting for the admin's check, then finished.
 router.get('/', async (req, res, next) => {

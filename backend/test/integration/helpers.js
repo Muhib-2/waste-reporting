@@ -25,13 +25,13 @@ async function areaId(name) {
   return (await pool.query('SELECT id FROM areas WHERE name = $1', [name])).rows[0].id;
 }
 
-async function mkUser(role, { area = null, approved = true, active = true, label } = {}) {
+async function mkUser(role, { area = null, approved = true, active = true, label, consent = true } = {}) {
   hash = hash || (await bcrypt.hash(PASSWORD, 4));
   const email = `${TAG}-${label || role}-${created.users.length}@test.local`.toLowerCase();
   const { rows } = await pool.query(
-    `INSERT INTO users (name, email, password_hash, role, area_id, is_active, approval_status, phone)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, '0123456789') RETURNING id`,
-    [`${TAG} ${role}`, email, hash, role, area, active, approved ? 'approved' : 'pending']
+    `INSERT INTO users (name, email, password_hash, role, area_id, is_active, approval_status, phone, location_consent_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, '0123456789', $8) RETURNING id`,
+    [`${TAG} ${role}`, email, hash, role, area, active, approved ? 'approved' : 'pending', role === 'cleaner' && consent ? new Date() : null]
   );
   const u = { id: rows[0].id, email, role, area };
   created.users.push(u.id);

@@ -1,6 +1,6 @@
 // Live cleaner locations over the backend WebSocket (/ws).
 import { useEffect, useRef, useState } from 'react';
-import { USING_FAKE } from './api.js';
+import { USING_FAKE, api } from './api.js';
 
 const WS_URL = (import.meta.env.VITE_API_URL || '').replace(/^http/, 'ws').replace(/\/api\/?$/, '') + '/ws';
 
@@ -51,12 +51,21 @@ const SEND_EVERY_MS = 15000;
 export function useDuty() {
   // No on/off switch: cleaners work different shifts, so the location is shared
   // whenever they have their jobs page open.
-  const onDuty = true;
+  const [consent, setConsent] = useState(null); // null = not known yet, false = not agreed, true = agreed
+  const onDuty = consent === true;
   const setOnDuty = () => {};
   const [pos, setPos] = useState(null);
   const [problem, setProblem] = useState('');
   const conn = useRef(null);
   const last = useRef({ at: 0, pos: null });
+
+  useEffect(() => {
+    let alive = true;
+    api.locationConsent().then((c) => { if (alive) setConsent(!!c.consented); }).catch(() => { if (alive) setConsent(false); });
+    return () => { alive = false; };
+  }, []);
+  const agree = async () => { await api.giveLocationConsent(); setConsent(true); };
+  const stop = async () => { await api.withdrawLocationConsent(); setConsent(false); };
 
   useEffect(() => {
     localStorage.removeItem('onDuty');
@@ -85,5 +94,5 @@ export function useDuty() {
     };
   }, [onDuty]);
 
-  return { onDuty, setOnDuty, pos, problem };
+  return { onDuty, setOnDuty, pos, problem, consent, agree, stop };
 }

@@ -30,7 +30,7 @@ export default function Register() {
     setLoading(true);
     try {
       if (kind === 'cleaner') {
-        const r = await api.registerCleaner({ name: form.name.trim(), email: form.email.trim(), password: form.password, phone: form.phone.trim(), area_id: Number(form.area_id) });
+        const r = await api.registerCleaner({ name: form.name.trim(), email: form.email.trim(), password: form.password, phone: form.phone.trim(), area_id: Number(form.area_id), location_consent: true });
         setPending(r);
         return;
       }
@@ -91,7 +91,7 @@ export default function Register() {
         {kind === 'cleaner' && (
           <label className="flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
             <input type="checkbox" className="mt-0.5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            <span>I agree that my location is shared with my district admin while I have the jobs page open, so they can give me nearby jobs. It is not saved.</span>
+            <span>I agree that my location is shared with my district admin while I have the jobs page open, so they can give me nearby jobs. My location is never saved, only the fact that I agreed. I can stop sharing at any time.</span>
           </label>
         )}
         <button disabled={loading} className="btn-primary w-full py-3">{loading && <Spinner />}{loading ? 'Creating…' : kind === 'cleaner' ? 'Sign up as cleaner' : 'Create account'}</button>

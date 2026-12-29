@@ -203,6 +203,15 @@ export default function Jobs() {
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Hi {user?.name?.split(' ')[0]} 👋</h1>
         <p className="text-sm text-slate-500">Your cleaning jobs{user?.area_name ? ` in ${user.area_name}` : ''}.</p>
       </div>
+      {duty.consent === false && (
+        <div className="flex flex-col gap-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+          <span>Share your location with your district admin while this page is open, so they can give you nearby jobs. Your location is never saved. You can stop at any time.</span>
+          <button onClick={() => duty.agree().catch((e) => setError(e.message))} className="btn-primary h-9 shrink-0 py-0">I agree</button>
+        </div>
+      )}
+      {duty.consent === true && (
+        <button onClick={() => duty.stop().catch((e) => setError(e.message))} className="self-start text-xs text-slate-500 underline hover:text-slate-700">Stop sharing my location</button>
+      )}
       {duty.problem && <p className="rounded-xl bg-red-50 px-4 py-2 text-xs text-red-700">{duty.problem}</p>}
       {msg && <p className="rounded-xl bg-green-50 px-4 py-2 text-sm font-medium text-green-800">{msg}</p>}
       <div className="grid grid-cols-4 gap-2">

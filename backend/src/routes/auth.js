@@ -44,6 +44,7 @@ router.post('/register-cleaner', async (req, res, next) => {
     const phone = typeof b.phone === 'string' ? b.phone.trim() : '';
     const areaId = toInt(b.area_id);
 
+    if (b.location_consent !== true) return res.status(400).json({ error: 'You must agree to share your location with your district admin while working' });
     if (!name || name.length > 100) return res.status(400).json({ error: 'Name is required (max 100 characters)' });
     if (!EMAIL_RE.test(email) || email.length > 150) return res.status(400).json({ error: 'A valid email is required' });
     if (typeof b.password !== 'string' || b.password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
@@ -54,8 +55,8 @@ router.post('/register-cleaner', async (req, res, next) => {
 
     const hash = await bcrypt.hash(b.password, 10);
     const { rows } = await pool.query(
-      `INSERT INTO users (name, email, password_hash, role, area_id, phone, is_active, approval_status)
-       VALUES ($1, $2, $3, 'cleaner', $4, $5, false, 'pending') RETURNING id`,
+      `INSERT INTO users (name, email, password_hash, role, area_id, phone, is_active, approval_status, location_consent_at)
+       VALUES ($1, $2, $3, 'cleaner', $4, $5, false, 'pending', now()) RETURNING id`,
       [name, email, hash, areaId, phone]
     );
     await logAction(rows[0].id, 'cleaner_signed_up', 'user', rows[0].id, { area_id: areaId });
