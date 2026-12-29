@@ -16,4 +16,12 @@ function requireSuperadmin(req, res, next) {
   next();
 }
 
-module.exports = { requireAdmin, requireSuperadmin, isAdminRole };
+// Cleaners only.
+function requireCleaner(req, res, next) {
+  if (!req.user || req.user.role !== 'cleaner') {
+    return res.status(403).json({ error: 'Cleaners only' });
+  }
+  next();
+}
+
+module.exports = { requireAdmin, requireSuperadmin, requireCleaner, isAdminRole };

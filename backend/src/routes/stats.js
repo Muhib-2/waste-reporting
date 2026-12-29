@@ -6,6 +6,37 @@ const { toInt, parseDate } = require('../lib/validate');
 
 const router = express.Router();
 
+// GET /api/stats/public  (anyone): totals only, never individual reports.
+// Counts for this month, this year and all time, plus the last 12 months.
+router.get('/public', async (req, res, next) => {
+  try {
+    const [totals, months, districts] = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE created_at >= date_trunc('month', now()))::int AS this_month,
+                COUNT(*) FILTER (WHERE created_at >= date_trunc('year', now()))::int AS this_year,
+                COUNT(*) FILTER (WHERE status = 'resolved')::int AS resolved,
+                COUNT(*) FILTER (WHERE status = 'resolved' AND created_at >= date_trunc('month', now()))::int AS resolved_this_month,
+                COUNT(*) FILTER (WHERE status = 'resolved' AND created_at >= date_trunc('year', now()))::int AS resolved_this_year,
+                COUNT(*) FILTER (WHERE status IN ('submitted', 'verified', 'in_progress'))::int AS active
+         FROM reports`
+      ),
+      pool.query(
+        `SELECT to_char(m, 'YYYY-MM') AS month,
+                COUNT(r.id)::int AS count,
+                COUNT(r.id) FILTER (WHERE r.status = 'resolved')::int AS resolved
+         FROM generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') AS m
+         LEFT JOIN reports r ON date_trunc('month', r.created_at) = m
+         GROUP BY m ORDER BY m`
+      ),
+      pool.query('SELECT COUNT(*)::int AS count FROM areas'),
+    ]);
+    res.json({ ...totals.rows[0], districts: districts.rows[0].count, by_month: months.rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/stats?from=YYYY-MM-DD&to=YYYY-MM-DD&area_id=
 // from is inclusive, to exclusive. An area admin always gets their own area.
 // A superadmin gets all areas (or one with area_id) plus by_area.

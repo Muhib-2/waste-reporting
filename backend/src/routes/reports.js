@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const pool = require('../db');
-const { requireAuth, optionalAuth } = require('../middleware/auth');
+const { requireAuth } = require('../middleware/auth');
 const { requireAdmin, requireSuperadmin, isAdminRole } = require('../middleware/role');
 const uploadPhoto = require('../middleware/upload');
 const { supabase, BUCKET, pathFromPublicUrl } = require('../lib/supabase');
@@ -12,16 +12,8 @@ const { toInt, toNum, optionalText, parseDate } = require('../lib/validate');
 const router = express.Router();
 const STATUSES = ['submitted', 'verified', 'in_progress', 'resolved', 'rejected'];
 
-const REPORT_SELECT = `
-  SELECT r.id, r.user_id, r.category_id, c.name AS category_name, u.name AS reporter_name,
-         r.area_id, ar.name AS area_name, r.assigned_to, au.name AS assigned_name,
-         r.title, r.description, r.latitude, r.longitude, r.address_text, r.photo_url,
-         r.status, r.created_at, r.updated_at
-  FROM reports r
-  JOIN categories c ON c.id = r.category_id
-  JOIN users u ON u.id = r.user_id
-  LEFT JOIN areas ar ON ar.id = r.area_id
-  LEFT JOIN users au ON au.id = r.assigned_to`;
+const { REPORT_SELECT } = require('../lib/reportSelect');
+const { autoAssign } = require('../lib/autoAssign');
 
 // An area admin may act only on reports in their own area; the administrator on any.
 function canManage(user, report) {
@@ -87,7 +79,9 @@ router.post('/', requireAuth, uploadPhoto, async (req, res, next) => {
 });
 
 // GET /api/reports?status=&category=&mine=true&managed=true&area_id=&from=&to=
-router.get('/', optionalAuth, async (req, res, next) => {
+// Who sees what: a resident only their own reports, an area admin only
+// their area, the administrator every report. Visitors see none.
+router.get('/', requireAuth, async (req, res, next) => {
   try {
     const q = req.query;
     const where = [];
@@ -109,8 +103,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
     if (to.error) return res.status(400).json({ error: 'to must be a date in YYYY-MM-DD format' });
     if (from.value) add('r.created_at >= ?::date', from.value);
     if (to.value) add('r.created_at < ?::date', to.value);
-    if (q.mine === 'true') {
-      if (!req.user) return res.status(401).json({ error: 'Log in to see your reports' });
+    if (q.mine === 'true' || !isAdminRole(req.user.role)) {
       add('r.user_id = ?', req.user.id);
     }
 
@@ -119,12 +112,11 @@ router.get('/', optionalAuth, async (req, res, next) => {
       areaFilter = toInt(q.area_id);
       if (!areaFilter) return res.status(400).json({ error: 'Invalid area_id filter' });
     }
-    if (q.managed === 'true') {
-      if (!req.user) return res.status(401).json({ error: 'Not logged in' });
-      if (!isAdminRole(req.user.role)) return res.status(403).json({ error: 'Admins only' });
-      // An area admin always sees only their own area, whatever area_id says.
-      if (req.user.role === 'admin') areaFilter = req.user.area_id ?? -1;
+    if (q.managed === 'true' && !isAdminRole(req.user.role)) {
+      return res.status(403).json({ error: 'Admins only' });
     }
+    // An area admin always sees only their own area, whatever area_id says.
+    if (req.user.role === 'admin' && q.mine !== 'true') areaFilter = req.user.area_id ?? -1;
     if (areaFilter !== null) add('r.area_id = ?', areaFilter);
 
     const sql = `${REPORT_SELECT}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY r.created_at DESC, r.id DESC`;
@@ -136,13 +128,18 @@ router.get('/', optionalAuth, async (req, res, next) => {
 });
 
 // GET /api/reports/:id
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', requireAuth, async (req, res, next) => {
   try {
     const id = toInt(req.params.id);
     if (!id) return res.status(404).json({ error: 'Report not found' });
 
     const report = await pool.query(`${REPORT_SELECT} WHERE r.id = $1`, [id]);
     if (report.rowCount === 0) return res.status(404).json({ error: 'Report not found' });
+    // Only the reporter and the admins who manage it may open a report.
+    const r = report.rows[0];
+    if (r.user_id !== req.user.id && r.cleaner_id !== req.user.id && !canManage(req.user, r)) {
+      return res.status(404).json({ error: 'Report not found' });
+    }
 
     const history = await pool.query(
       `SELECT ru.id, ru.old_status, ru.new_status, ru.note, ru.created_at, u.name AS admin_name
@@ -164,6 +161,7 @@ router.patch('/:id/status', requireAuth, requireAdmin, async (req, res, next) =>
   if (!STATUSES.includes(status)) return res.status(400).json({ error: `Status must be one of: ${STATUSES.join(', ')}` });
   const note = optionalText(req.body.note, 1000);
   if (note.error) return res.status(400).json({ error: 'Note must be text, at most 1000 characters' });
+  if (status === 'rejected' && !note.value) return res.status(400).json({ error: 'Give a reason when rejecting a report' });
 
   const client = await pool.connect();
   try {
@@ -179,13 +177,22 @@ router.patch('/:id/status', requireAuth, requireAdmin, async (req, res, next) =>
     }
     const oldStatus = current.rows[0].status;
     await client.query('UPDATE reports SET status = $1, updated_at = now() WHERE id = $2', [status, id]);
+    // Reopening a finished job sends it back to the cleaner to do again.
+    if (status === 'in_progress' && oldStatus === 'resolved') {
+      await client.query('UPDATE reports SET cleaner_done_at = NULL WHERE id = $1', [id]);
+    }
     await client.query(
       'INSERT INTO report_updates (report_id, admin_id, old_status, new_status, note) VALUES ($1, $2, $3, $4, $5)',
       [id, req.user.id, oldStatus, status, note.value]
     );
     await logAction(req.user.id, 'report_status_changed', 'report', id, { old_status: oldStatus, new_status: status }, client);
     await client.query('COMMIT');
-    res.json({ id, old_status: oldStatus, status });
+    // Approved: give it straight to the nearest working cleaner of the district, if any.
+    let auto = null;
+    if (status === 'verified') {
+      auto = await autoAssign(id, req.user.id).catch((e) => { console.error('auto-assign:', e.message); return null; });
+    }
+    res.json({ id, old_status: oldStatus, status: auto ? 'in_progress' : status, auto_assigned: auto });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     next(err);
@@ -228,6 +235,93 @@ router.patch('/:id/assign', requireAuth, requireSuperadmin, async (req, res, nex
     res.json(report.rows[0]);
   } catch (err) {
     next(err);
+  }
+});
+
+// PATCH /api/reports/:id/cleaner  {cleaner_id, note}
+// The district admin gives the job to one of their cleaners; work starts.
+router.patch('/:id/cleaner', requireAuth, requireAdmin, async (req, res, next) => {
+  const id = toInt(req.params.id);
+  if (!id) return res.status(404).json({ error: 'Report not found' });
+  const cleanerId = toInt((req.body || {}).cleaner_id);
+  if (!cleanerId) return res.status(400).json({ error: 'cleaner_id is required' });
+  const note = optionalText((req.body || {}).note, 1000);
+  if (note.error) return res.status(400).json({ error: 'Note must be text, at most 1000 characters' });
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const current = await client.query('SELECT status, area_id FROM reports WHERE id = $1 FOR UPDATE', [id]);
+    const report = current.rows[0];
+    if (!report) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Report not found' }); }
+    if (!canManage(req.user, report)) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'This report is not in your area' }); }
+    if (!['submitted', 'verified', 'in_progress'].includes(report.status)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Only open reports can be given to a cleaner' });
+    }
+    const cleaner = await client.query(
+      "SELECT id, name FROM users WHERE id = $1 AND role = 'cleaner' AND is_active = true AND area_id = $2",
+      [cleanerId, report.area_id]
+    );
+    if (cleaner.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Choose an active cleaner from the same district' });
+    }
+    await client.query(
+      `UPDATE reports SET status = 'in_progress', cleaner_id = $1, cleaner_assigned_at = now(),
+              cleaner_done_at = NULL, after_photo_url = NULL, cleaner_note = NULL, updated_at = now()
+       WHERE id = $2`,
+      [cleanerId, id]
+    );
+    const text = `Cleaner ${cleaner.rows[0].name} is on the way.${note.value ? ` ${note.value}` : ''}`;
+    await client.query(
+      'INSERT INTO report_updates (report_id, admin_id, old_status, new_status, note) VALUES ($1, $2, $3, $4, $5)',
+      [id, req.user.id, report.status, 'in_progress', text]
+    );
+    await logAction(req.user.id, 'report_cleaner_assigned', 'report', id, { cleaner_id: cleanerId }, client);
+    await client.query('COMMIT');
+    const updated = await pool.query(`${REPORT_SELECT} WHERE r.id = $1`, [id]);
+    res.json(updated.rows[0]);
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
+  }
+});
+
+// PATCH /api/reports/:id/send-back  {note}
+// The admin is not happy with the cleaner's work: the job goes back to them.
+router.patch('/:id/send-back', requireAuth, requireAdmin, async (req, res, next) => {
+  const id = toInt(req.params.id);
+  if (!id) return res.status(404).json({ error: 'Report not found' });
+  const note = optionalText((req.body || {}).note, 1000);
+  if (note.error) return res.status(400).json({ error: 'Note must be text, at most 1000 characters' });
+  if (!note.value) return res.status(400).json({ error: 'Tell the cleaner what is still wrong' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const current = await client.query('SELECT status, area_id, cleaner_done_at FROM reports WHERE id = $1 FOR UPDATE', [id]);
+    const report = current.rows[0];
+    if (!report) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Report not found' }); }
+    if (!canManage(req.user, report)) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'This report is not in your area' }); }
+    if (report.status !== 'in_progress' || !report.cleaner_done_at) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Only a job the cleaner has finished can be sent back' });
+    }
+    await client.query('UPDATE reports SET cleaner_done_at = NULL, updated_at = now() WHERE id = $1', [id]);
+    await client.query(
+      'INSERT INTO report_updates (report_id, admin_id, old_status, new_status, note) VALUES ($1, $2, $3, $4, $5)',
+      [id, req.user.id, 'in_progress', 'in_progress', `Sent back to the cleaner: ${note.value}`]
+    );
+    await logAction(req.user.id, 'report_sent_back', 'report', id, {}, client);
+    await client.query('COMMIT');
+    res.json({ id, sent_back: true });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
   }
 });
 

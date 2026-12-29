@@ -30,6 +30,8 @@ app.use('/api/areas', areaRoutes);
 app.use('/api/admins', adminRoutes);
 app.use('/api/audit', auditRoutes);
 app.use('/api/escalations', escalationRoutes);
+app.use('/api/cleaners', require('./routes/cleaners'));
+app.use('/api/jobs', require('./routes/jobs'));
 
 app.use((err, req, res, next) => {
   console.error(err.message);
@@ -37,4 +39,7 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`Server listening on port ${PORT}`));
+const server = app.listen(PORT, () => console.log(`Server listening on port ${PORT}`));
+// Live cleaner locations (WebSocket on /ws).
+require('./lib/live').attach(server);
+require('./lib/autoAssign').start();

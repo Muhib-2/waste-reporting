@@ -1074,3 +1074,71 @@ Newest first, with paging.
 | `GET /api/stats` | Admin (own area) or superadmin |
 | `GET /api/stats/admins` | Superadmin |
 | `GET /api/audit` | Superadmin |
+
+---
+
+## Cleaners (Phase 2c)
+
+A **cleaner** belongs to one district. The district admin gives them jobs; the cleaner must upload an "after" photo to finish a job; the admin then approves (resolves) it or sends it back. Migration: `database/migration_004_cleaners.sql`.
+
+Flow: `verified` → admin gives job to cleaner (`in_progress`) → cleaner finishes with photo (waiting for check) → admin resolves, or sends back to the cleaner.
+
+| Method | Path | Who | Body / query | Notes |
+|---|---|---|---|---|
+| GET | `/api/cleaners` | admin, superadmin | `area_id` (superadmin) | An area admin sees only their district. Includes `open_jobs`, `finished_jobs`. |
+| POST | `/api/cleaners` | admin, superadmin | `name, email, password (8+), phone?, area_id (superadmin)` | An area admin's cleaner is always in their own district. |
+| PATCH | `/api/cleaners/:id` | admin, superadmin | `name?, phone?, is_active?` | 404 for a cleaner of another district. |
+| PATCH | `/api/reports/:id/cleaner` | admin, superadmin | `cleaner_id, note?` | Report must be open and in your district; cleaner must be active and in the same district. Sets status `in_progress`. |
+| PATCH | `/api/reports/:id/send-back` | admin, superadmin | `note` (required) | Only after the cleaner finished. Job goes back to the cleaner. |
+| GET | `/api/jobs` | cleaner | | The cleaner's own jobs: open first, then waiting for check, then finished. |
+| POST | `/api/jobs/:id/done` | cleaner | multipart: `photo` (required, JPG/PNG ≤ 5 MB), `note?` | Saves the after photo; the admin is notified. |
+
+Other changes:
+- `PATCH /api/reports/:id/status` with `rejected` now requires a `note` (the reason).
+- `GET /api/reports` requires login: a resident sees only their own reports, an area admin only their district.
+- `GET /api/reports/:id` is allowed for the reporter, the assigned cleaner and the admins who manage it.
+- `GET /api/stats/public` (no login): totals only (`total, this_month, this_year, resolved, active, districts, by_month`).
+- Report responses now include `cleaner_id, cleaner_name, cleaner_assigned_at, cleaner_done_at, after_photo_url, cleaner_note`.
+
+### Cleaner sign-up, location and open jobs (Phase 2d)
+
+Migrations: `database/migration_005_cleaner_signup.sql` (`approval_status` on users); `migration_006_remove_location.sql` removed the location columns again: cleaners' locations are not tracked.
+
+| Method | Path | Who | Body | Notes |
+|---|---|---|---|---|
+| POST | `/api/auth/register-cleaner` | anyone | `name, email, password (8+), phone, area_id` | Creates a **pending** cleaner. Login returns 403 until approved. |
+| PATCH | `/api/cleaners/:id/approval` | admin of that district, superadmin | `approve: true/false` | Only for pending cleaners. |
+| GET | `/api/jobs/available` | cleaner | | Approved (`verified`) reports in the cleaner's district that no cleaner has taken. |
+| POST | `/api/jobs/:id/take` | cleaner | | First cleaner wins; 409 if already taken or not in their district. Status becomes `in_progress`. |
+
+`GET /api/cleaners` now also returns `approval_status`. The admin's map uses the locations of jobs (`GET /api/reports?status=in_progress&managed=true`), never the cleaners' own location.
+
+### Live cleaner tracking (WebSocket) and routing (OSRM)
+
+No database change: live positions are kept **in server memory only** and removed when the cleaner goes off duty, closes the app, or sends nothing for 10 minutes.
+
+**WebSocket** `ws://<host>/ws` (`backend/src/lib/live.js`)
+
+| Direction | Message | Notes |
+|---|---|---|
+| client → server | `{type:'auth', token}` | Must be sent first (within 10 s). Invalid token or disabled account: socket closed (4001). |
+| server → client | `{type:'ready', role}` | |
+| server → admin | `{type:'snapshot', cleaners:[{id,name,area_id,lat,lng,at}]}` | On connect. Area admin: own district only; superadmin: all. |
+| cleaner → server | `{type:'location', lat, lng}` | Only accepted from cleaners. Sent about every 15 s while "On duty". |
+| cleaner → server | `{type:'off'}` | Off duty: position removed. |
+| server → admin | `{type:'cleaner', id,name,area_id,lat,lng,at}` / `{type:'cleaner_off', id}` | Live updates for the admin's district. |
+
+**OSRM** (free public server `router.project-osrm.org`, called from the browser in `frontend/src/osrm.js`): the Table service gives the road distance and travel time from every on-duty cleaner to a report; the Route service draws the road route. The admin's "Give to cleaner" panel marks the **nearest available** cleaner (no job now, shortest travel time) and pre-selects them.
+
+## Automatic job giving (nearest cleaner)
+
+When an admin sets a report to `verified` (`PATCH /api/reports/:id/status`), the server gives it straight to the
+nearest working cleaner of the report's district (`backend/src/lib/autoAssign.js`):
+
+- Candidates: approved, active cleaners of that district who are sharing a live location (WebSocket).
+- Order: cleaners with no open job first, then shortest road time (free OSRM server; straight-line distance if OSRM does not answer).
+- The report becomes `in_progress` with that cleaner; a history note records the cleaner and distance; audit action `report_cleaner_auto_assigned`.
+- Response adds `auto_assigned: { cleaner_id, cleaner_name, distance_text }` (or `null`), and `status` is `in_progress` when given.
+- If no cleaner is working, the report stays `verified` (open for any cleaner to take). A background check every 60 s
+  gives waiting approved reports to the nearest cleaner as soon as one is online.
+- The admin can still change the cleaner with `PATCH /api/reports/:id/cleaner`.

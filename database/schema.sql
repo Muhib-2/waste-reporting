@@ -19,8 +19,11 @@ CREATE TABLE users (
   role VARCHAR(10) NOT NULL DEFAULT 'resident',
   area_id INT REFERENCES areas(id),
   is_active BOOLEAN NOT NULL DEFAULT true,
+  phone VARCHAR(20),
+  approval_status VARCHAR(10) NOT NULL DEFAULT 'approved'
+    CHECK (approval_status IN ('pending','approved','rejected')),
   created_at TIMESTAMPTZ DEFAULT now(),
-  CONSTRAINT users_role_check CHECK (role IN ('resident','admin','superadmin'))
+  CONSTRAINT users_role_check CHECK (role IN ('resident','admin','superadmin','cleaner'))
 );
 
 CREATE TABLE categories (
@@ -42,6 +45,11 @@ CREATE TABLE reports (
     CHECK (status IN ('submitted','verified','in_progress','resolved','rejected')),
   area_id INT REFERENCES areas(id),
   assigned_to INT REFERENCES users(id),
+  cleaner_id INT REFERENCES users(id),
+  cleaner_assigned_at TIMESTAMPTZ,
+  cleaner_done_at TIMESTAMPTZ,
+  after_photo_url TEXT,
+  cleaner_note TEXT,
   created_at TIMESTAMPTZ DEFAULT now(),
   updated_at TIMESTAMPTZ DEFAULT now()
 );
@@ -84,6 +92,8 @@ CREATE INDEX idx_reports_status ON reports(status);
 CREATE INDEX idx_reports_category ON reports(category_id);
 CREATE INDEX idx_reports_created ON reports(created_at);
 CREATE INDEX idx_reports_area ON reports(area_id);
+CREATE INDEX idx_reports_cleaner ON reports(cleaner_id);
+CREATE INDEX idx_users_role_area ON users(role, area_id);
 CREATE INDEX idx_audit_actor ON audit_log(actor_id);
 CREATE INDEX idx_audit_created ON audit_log(created_at);
 
