@@ -1,0 +1,139 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Primary: soft purple. The old green "brand" classes now pick this up everywhere. */
+  --color-brand-50: #f6f4ff;
+  --color-brand-100: #efecff;
+  --color-brand-200: #ddd6fe;
+  --color-brand-300: #c4b8f5;
+  --color-brand-400: #a08ce8;
+  --color-brand-500: #8066dc;
+  --color-brand-600: #7055cf;
+  --color-brand-700: #6046be;
+  --color-brand-800: #4e389c;
+  --color-brand-900: #3d2c7a;
+  --color-teal-soft: #ddf9f5;
+  --color-teal-accent: #36d6c2;
+  --color-ink: #121212;
+  --color-ink-2: #687080;
+  --color-ink-3: #777d89;
+  --color-line: #ececf1;
+  --color-line-input: #e4e4eb;
+  --color-canvas: #f8f8fc;
+  --color-hover: #f4f4f8;
+  --shadow-soft: 0 2px 5px rgba(25, 25, 50, 0.025), 0 6px 18px rgba(25, 25, 50, 0.025);
+  --shadow-pop: 0 4px 12px rgba(25, 25, 50, 0.05), 0 16px 40px rgba(25, 25, 50, 0.08);
+  --radius-card: 18px;
+  --radius-ctl: 11px;
+}
+
+:root { --gradient-accent: linear-gradient(90deg, #32d5bf 0%, #48bcd0 45%, #8170de 100%); }
+
+body {
+  @apply text-ink antialiased;
+  background-color: var(--color-canvas);
+  background-image:
+    radial-gradient(ellipse 60% 40% at 85% 0%, rgba(54, 214, 194, 0.07), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 10% 10%, rgba(128, 102, 220, 0.06), transparent 70%),
+    linear-gradient(rgba(125, 105, 200, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(125, 105, 200, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+  background-attachment: fixed;
+}
+h1, h2, h3 { letter-spacing: -0.015em; }
+::selection { background: #efecff; }
+
+.leaflet-container { width: 100%; height: 100%; z-index: 0; font-family: inherit; }
+.leaflet-popup-content-wrapper { border-radius: 14px; box-shadow: var(--shadow-pop); border: 1px solid var(--color-line); }
+.leaflet-bar { border: 1px solid var(--color-line) !important; border-radius: 10px !important; overflow: hidden; box-shadow: var(--shadow-soft) !important; }
+.leaflet-bar a { color: var(--color-ink) !important; }
+
+@utility text-gradient {
+  background-image: var(--gradient-accent);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+@utility bg-gradient-accent { background-image: var(--gradient-accent); }
+
+@layer components {
+  .card { @apply border border-line bg-white; border-radius: var(--radius-card); box-shadow: var(--shadow-soft); }
+  .input {
+    @apply mt-1.5 block w-full border border-line-input bg-white px-3.5 py-3 text-sm text-ink transition duration-200
+      placeholder:text-ink-3/70 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15;
+    border-radius: var(--radius-ctl);
+  }
+  .label { @apply text-sm font-medium text-ink; }
+  .btn-primary {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 bg-brand-500 px-4 py-2.5 text-sm font-medium text-white transition duration-200
+      hover:bg-brand-600 active:bg-brand-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/25 disabled:cursor-not-allowed disabled:opacity-50;
+    border-radius: var(--radius-ctl);
+    box-shadow: 0 1px 2px rgba(96, 70, 190, 0.18);
+  }
+  .btn-secondary {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 border border-line-input bg-white px-4 py-2.5 text-sm font-medium text-ink transition duration-200
+      hover:border-brand-200 hover:bg-brand-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/15 disabled:cursor-not-allowed disabled:opacity-50;
+    border-radius: var(--radius-ctl);
+  }
+  .select {
+    @apply border border-line-input bg-white px-3 py-2 text-sm text-ink transition duration-200 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15;
+    border-radius: var(--radius-ctl);
+  }
+  .alert-error { @apply border border-red-100 bg-red-50 px-3.5 py-2.5 text-sm text-red-700; border-radius: var(--radius-ctl); }
+  .alert-success { @apply border border-emerald-100 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800; border-radius: var(--radius-ctl); }
+  .skeleton { @apply animate-pulse rounded-lg bg-slate-200/70; }
+}
+
+/* Tables: no vertical rules, soft grey headings, roomy rows, quiet hover. */
+.card table thead th, table.table-soft thead th { @apply bg-white text-xs font-medium normal-case tracking-normal text-ink-2; }
+.card table tbody tr { @apply transition-colors duration-150; }
+.card table tbody tr:hover { background-color: #fafafd; }
+.card table td, .card table th { border-left: 0 !important; border-right: 0 !important; padding: 14px 20px; }
+.card table thead th { padding-top: 12px; padding-bottom: 12px; }
+.card table tbody tr + tr, .card table tbody tr { border-color: var(--color-line); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* Printing: A4, white page, no shadows, keep colours of badges and charts. */
+@page { size: A4; margin: 14mm; }
+@media print {
+  body { background: white; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  main { max-width: none !important; padding: 0 !important; }
+  .card { box-shadow: none !important; border-color: #cbd5e1 !important; }
+  tr { break-inside: avoid; }
+  thead { display: table-header-group; }
+  a { color: inherit !important; text-decoration: none !important; }
+}
+@media print {
+  /* Safety net if a chart was not redrawn: shrink it to fit its box. */
+  canvas { max-width: 100% !important; height: auto !important; }
+}
+
+/* Recycling symbol on the login / sign-up panel */
+@keyframes recycle-spin { to { transform: rotate(360deg); } }
+@keyframes recycle-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@keyframes recycle-ring { 0% { transform: scale(0.7); opacity: 0.7; } 100% { transform: scale(1.6); opacity: 0; } }
+
+.recycle-spin  { display: inline-block; animation: recycle-spin 8s linear infinite; }
+.recycle-float { animation: recycle-float 4s ease-in-out infinite; }
+.recycle-ring  { animation: recycle-ring 3s ease-out infinite; }
+.recycle-ring-delay { animation-delay: 1.5s; }
+.recycle-float:hover .recycle-spin { animation-duration: 1.5s; }
+
+/* Respect people who turn off animations in their system settings */
+@keyframes floatySlow { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.floaty-slow { animation: floatySlow 5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .recycle-spin, .recycle-float, .recycle-ring { animation: none; }
+}
+
+/* Home page slider animations */
+@keyframes kenburns { from { transform: scale(1); } to { transform: scale(1.12) translate(-2%, -1%); } }
+.kenburns { animation: kenburns 6s ease-out forwards; }
+@keyframes floaty { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-14px) rotate(3deg); } }
+.floaty { animation: floaty 4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .kenburns, .floaty, .floaty-slow { animation: none; } }
