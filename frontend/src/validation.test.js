@@ -12,9 +12,11 @@ describe('validateReport', () => {
 });
 
 describe('validateRegister', () => {
-  const f = { name: 'Ali', email: 'ali@test.com', password: 'secret1', confirm: 'secret1' };
+  const f = { name: 'Ali', email: 'ali@test.com', password: 'secret12', confirm: 'secret12' };
   it('accepts valid details', () => expect(validateRegister(f)).toBe(''));
   it('rejects bad email', () => expect(validateRegister({ ...f, email: 'ali' })).toMatch(/email/));
+  it('rejects a 7-character password (backend minimum is 8)', () => expect(validateRegister({ ...f, password: 'secret1', confirm: 'secret1' })).toMatch(/at least 8/));
+  it('accepts exactly 8 characters', () => expect(validateRegister({ ...f, password: '12345678', confirm: '12345678' })).toBe(''));
   it('rejects mismatched passwords', () => expect(validateRegister({ ...f, confirm: 'x' })).toMatch(/match/));
 });
 

@@ -1,5 +1,7 @@
 // Form validation, kept separate so it can be unit-tested.
 const MAX_BYTES = 5 * 1024 * 1024;
+// Must match the backend rule (backend/src/routes/auth.js, cleaners.js, admins.js).
+export const MIN_PASSWORD = 8;
 
 export function validateReport({ category_id, title, location, photo }) {
   if (!category_id) return 'Please choose a category.';
@@ -17,7 +19,7 @@ export function validateReport({ category_id, title, location, photo }) {
 export function validateRegister({ name, email, password, confirm }) {
   if (!name.trim()) return 'Please enter your name.';
   if (!/^\S+@\S+\.\S+$/.test(email)) return 'Please enter a valid email.';
-  if (password.length < 6) return 'Password must be at least 6 characters.';
+  if (password.length < MIN_PASSWORD) return `Password must be at least ${MIN_PASSWORD} characters.`;
   if (password !== confirm) return 'Passwords do not match.';
   return '';
 }

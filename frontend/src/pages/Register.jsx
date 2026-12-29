@@ -23,7 +23,6 @@ export default function Register() {
     if (problem) return setError(problem);
     setError('');
     if (kind === 'cleaner') {
-      if (form.password.length < 8) return setError('Password must be at least 8 characters.');
       if (!/^[0-9+\- ]{7,20}$/.test(form.phone.trim())) return setError('Enter your phone number.');
       if (!form.area_id) return setError('Choose the district where you work.');
       if (!consent) return setError('Please agree to share your location while working.');
@@ -85,7 +84,7 @@ export default function Register() {
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block"><span className="label">Password</span>
-            <input type="password" className="input" value={form.password} onChange={set('password')} autoComplete="new-password" placeholder="Min. 6 characters" /></label>
+            <input type="password" className="input" value={form.password} onChange={set('password')} autoComplete="new-password" placeholder="Min. 8 characters" /></label>
           <label className="block"><span className="label">Confirm</span>
             <input type="password" className="input" value={form.confirm} onChange={set('confirm')} autoComplete="new-password" placeholder="Repeat password" /></label>
         </div>
