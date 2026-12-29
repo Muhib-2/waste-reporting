@@ -180,8 +180,8 @@ export default function Home() {
 
       {/* Famous places */}
       <section>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Discover beautiful Kedah</h2>
-        <p className="mt-1 text-ink-2">The places we keep clean together.</p>
+        <h2 className="text-2xl font-bold text-slate-900">Discover beautiful Kedah</h2>
+        <p className="mt-1 text-slate-500">The places we keep clean together.</p>
         <div className="mt-4"><PlacesSlider /></div>
         <p className="mt-2 text-[11px] text-slate-400">
           Photos: Wikimedia Commons contributors (Langkawi sky bridge, Pantai Cenang Beach at sunset, MasjidZahir,
@@ -191,9 +191,9 @@ export default function Home() {
 
       {/* District map */}
       <section>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">Every district has its own team</h2>
-        <p className="mt-1 text-ink-2">Drop a pin anywhere in Kedah and your report goes straight to that district's admin.</p>
-        <div className="mt-4 h-96 overflow-hidden rounded-[18px] border border-line shadow-[var(--shadow-soft)]">
+        <h2 className="text-2xl font-bold text-slate-900">Every district has its own team</h2>
+        <p className="mt-1 text-slate-500">Drop a pin anywhere in Kedah and your report goes straight to that district's admin.</p>
+        <div className="mt-4 h-96 overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
           <MapContainer center={[5.85, 100.45]} zoom={8} scrollWheelZoom={false} {...KEDAH_MAP_PROPS} className="h-full w-full">
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -231,7 +231,7 @@ export default function Home() {
 
       {/* Gallery */}
       <section>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">A cleaner Kedah, together</h2>
+        <h2 className="text-2xl font-bold text-slate-900">A cleaner Kedah, together</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 md:grid-cols-4">
           {GALLERY.map((g) => (
             <div key={g.title} className={`relative h-44 overflow-hidden rounded-2xl bg-gradient-to-br ${g.from} ${g.to} p-5 text-white shadow-md transition hover:-translate-y-1 hover:shadow-lg`}>
@@ -246,7 +246,7 @@ export default function Home() {
 
       {/* Categories */}
       <section>
-        <h2 className="text-2xl font-semibold tracking-tight text-ink">What you can report</h2>
+        <h2 className="text-2xl font-bold text-slate-900">What you can report</h2>
         <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-6">
           {Object.entries(CATEGORY_ICON).map(([name, icon]) => (
             <div key={name} className="card flex flex-col items-center gap-2 p-4 text-center">
