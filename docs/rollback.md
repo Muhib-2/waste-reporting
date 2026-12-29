@@ -37,8 +37,8 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authen
 ```
 Before applying it to the live database, note its current policies (the live database already had RLS enabled, with no policies).
 
-## Security hardening code (commit efb0545)
-To return to the code before it: `git checkout 2a66b65` and restart the backend. That version does not verify the database certificate and has no rate limits.
+## Security hardening code (commit e2121a2)
+To return to the code before it: `git checkout 54b6c39` and restart the backend. That version does not verify the database certificate and has no rate limits.
 If only the certificate check fails, investigate the certificate. `DATABASE_SSL=no-verify` is for local experiments and is refused when `NODE_ENV=production`.
 
 ## Data restore
