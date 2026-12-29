@@ -48,3 +48,13 @@ Dates are intentionally omitted; use `git log` for commit order (branch `stabili
 | upload.test.js | 7 | 4 | **3** (BUG-003, genuine defect) |
 Run times are in the console output only; the totals above come from the runner summary lines. Files were run one at a time, so a single combined `npm test` run has not yet been recorded.
 Local DNS timeouts (BUG-004) cancelled some runs; they were repeated and the repeat result is the one recorded.
+
+## Update: boundaries, uploads, private photos, assignment, live tracking
+- **District boundaries:** polygons (geoBoundaries gbOpen MYS ADM2, CC BY 3.0) replace the 4-nearest rule; 500 m border tolerance measured to the chosen district's own polygon; fallback to nearest town only if the data file cannot be loaded. See `district-boundaries.md`.
+- **Image uploads (BUG-003):** `lib/imageCheck.js` parses PNG chunks (CRC, decompressed size) and JPEG segments; type mismatch, corrupt, truncated and oversized-dimension files are refused for before and after photos.
+- **Private photos:** responses carry 1-hour signed URLs (`PHOTO_URL_TTL_SECONDS`); new uploads store object paths; older rows with full URLs are still signed; failed inserts remove their upload; deleting a report removes both photos; a replaced after photo is kept and logged (`after_photo_superseded`). The **live bucket has not been changed**; `scripts/make-bucket-private.js` (dry run by default) must be run after the new backend is running.
+- **Live tracking:** migration 007 (`users.location_consent_at`), consent endpoints, server ignores locations without consent, Origin check, approved+active cleaners only, crash fix (BUG-006), numeric validation (BUG-007).
+- **Results:** see `test-report.md` (277/277 backend, 15/15 frontend).
+
+## Needed on the LIVE database before the new backend is started
+`database/migration_007_location_consent.sql` (additive column; not yet applied to the live database).
