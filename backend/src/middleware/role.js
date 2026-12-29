@@ -24,4 +24,12 @@ function requireCleaner(req, res, next) {
   next();
 }
 
-module.exports = { requireAdmin, requireSuperadmin, requireCleaner, isAdminRole };
+// Residents only (the only role that may submit waste reports).
+function requireResident(req, res, next) {
+  if (!req.user || req.user.role !== 'resident') {
+    return res.status(403).json({ error: 'Only residents can submit waste reports' });
+  }
+  next();
+}
+
+module.exports = { requireAdmin, requireSuperadmin, requireCleaner, requireResident, isAdminRole };

@@ -1,5 +1,7 @@
 // Role helpers shared by pages and components.
 export const isAdmin = (user) => user?.role === 'admin' || user?.role === 'superadmin';
+// Only residents submit waste reports (the backend enforces this too).
+export const isResident = (user) => user?.role === 'resident';
 export const isCleaner = (user) => user?.role === 'cleaner';
 export const isSuperadmin = (user) => user?.role === 'superadmin';
 export const roleLabel = (user) =>

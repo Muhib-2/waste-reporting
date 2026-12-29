@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MapContainer, TileLayer, CircleMarker, Tooltip as MapTooltip } from 'react-leaflet';
 import { useAuth } from '../auth.jsx';
-import { isAdmin } from '../roles.js';
+import { isAdmin, isCleaner } from '../roles.js';
 import { api } from '../api.js';
 import { CATEGORY_ICON } from '../components/ui.jsx';
 import { KEDAH_MAP_PROPS } from '../components/mapIcons.js';
@@ -162,7 +162,7 @@ export default function Home() {
               Help keep Kedah clean. Send a photo and a pin, and your district team can find it, fix it, and keep you updated.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
-              {!isAdmin(user) && (
+              {!isAdmin(user) && !isCleaner(user) && (
                 <Link to={user ? '/submit' : '/login'} className="rounded-xl bg-white px-5 py-3 font-semibold text-brand-700 shadow hover:bg-brand-50">
                   Report a problem →
                 </Link>

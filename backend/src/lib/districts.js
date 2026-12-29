@@ -37,4 +37,24 @@ async function detectArea(lat, lng, hint = '', state = '') {
   return { id: best.a.id, name: best.a.name, main_town: best.a.main_town, method: 'nearest_town' };
 }
 
-module.exports = { detectArea, inKedah };
+// Districts ordered by distance from a point (nearest main town first). Pure function, easy to test.
+function rankAreas(rows, lat, lng) {
+  const k = Math.cos((lat * Math.PI) / 180);
+  return rows
+    .filter((a) => a.center_lat != null && a.center_lng != null)
+    .map((a) => ({ id: a.id, d: (a.center_lat - lat) ** 2 + ((a.center_lng - lng) * k) ** 2 }))
+    .sort((x, y) => x.d - y.d);
+}
+
+// How many of the nearest districts a resident may pick when correcting the automatic choice.
+// The pin on a district border can legitimately belong to a neighbour, but a district on the
+// other side of the state cannot be chosen for it.
+const ALLOWED_NEAREST = 4;
+
+// Is `areaId` a believable district for this pin? True when it is one of the nearest few.
+async function areaMatchesPoint(areaId, lat, lng) {
+  const { rows } = await pool.query('SELECT id, center_lat, center_lng FROM areas');
+  return rankAreas(rows, lat, lng).slice(0, ALLOWED_NEAREST).some((a) => a.id === areaId);
+}
+
+module.exports = { detectArea, inKedah, rankAreas, areaMatchesPoint, ALLOWED_NEAREST };

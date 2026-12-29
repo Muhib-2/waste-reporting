@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
-import { isAdmin, isSuperadmin, isCleaner, homeFor } from '../roles.js';
+import { isAdmin, isSuperadmin, isCleaner, isResident, homeFor } from '../roles.js';
 
 const Forbidden = () => <p className="p-8 text-center text-red-600">You are not allowed to view this page.</p>;
 
@@ -11,12 +11,12 @@ export function ProtectedRoute({ children }) {
   return children;
 }
 
-// Logged-in users who send reports; admins manage reports instead, so they go to their own start page.
+// Residents only; admins and cleaners have their own start page.
 export function ReporterRoute({ children }) {
   const { user } = useAuth();
   const location = useLocation();
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  return isAdmin(user) ? <Navigate to={homeFor(user)} replace /> : children;
+  return isResident(user) ? children : <Navigate to={homeFor(user)} replace />;
 }
 
 // Area admins and the administrator.

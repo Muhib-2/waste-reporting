@@ -2,11 +2,11 @@ const express = require('express');
 const crypto = require('crypto');
 const pool = require('../db');
 const { requireAuth } = require('../middleware/auth');
-const { requireAdmin, requireSuperadmin, isAdminRole } = require('../middleware/role');
+const { requireAdmin, requireSuperadmin, requireResident, isAdminRole } = require('../middleware/role');
 const uploadPhoto = require('../middleware/upload');
 const { supabase, BUCKET, pathFromPublicUrl } = require('../lib/supabase');
 const { logAction } = require('../lib/audit');
-const { detectArea } = require('../lib/districts');
+const { detectArea, inKedah, areaMatchesPoint } = require('../lib/districts');
 const { toInt, toNum, optionalText, parseDate } = require('../lib/validate');
 
 const router = express.Router();
@@ -22,7 +22,7 @@ function canManage(user, report) {
 }
 
 // POST /api/reports
-router.post('/', requireAuth, uploadPhoto, async (req, res, next) => {
+router.post('/', requireAuth, requireResident, uploadPhoto, async (req, res, next) => {
   try {
     const b = req.body || {};
     const categoryId = toInt(b.category_id);
@@ -38,11 +38,17 @@ router.post('/', requireAuth, uploadPhoto, async (req, res, next) => {
     if (title.length < 3 || title.length > 120) return res.status(400).json({ error: 'Title must be 3 to 120 characters' });
     if (lat === null || lat < -90 || lat > 90) return res.status(400).json({ error: 'Latitude must be between -90 and 90' });
     if (lng === null || lng < -180 || lng > 180) return res.status(400).json({ error: 'Longitude must be between -180 and 180' });
+    // The pin must be inside Kedah whatever district the client claims.
+    if (!inKedah(lat, lng)) return res.status(400).json({ error: 'This location is outside Kedah, so no district can handle it' });
     // No district chosen: work it out from the map pin, so the report reaches the right admin.
     if (!areaId) {
       const detected = await detectArea(lat, lng);
       if (!detected) return res.status(400).json({ error: 'This location is outside Kedah, so no district can handle it' });
       areaId = detected.id;
+    }
+    // A district chosen by the client must be one of the districts nearest to the pin.
+    else if (!(await areaMatchesPoint(areaId, lat, lng))) {
+      return res.status(400).json({ error: 'The chosen district does not match the map pin' });
     }
     if (description.error) return res.status(400).json({ error: 'Description must be at most 2000 characters' });
     if (address.error) return res.status(400).json({ error: 'Address must be at most 200 characters' });
